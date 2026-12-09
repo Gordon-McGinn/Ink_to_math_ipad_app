@@ -471,7 +471,20 @@
       vars, usage: eq.guidance || '', variablesText: eq.variables || '' };
   }
 
-  const api = { LIBRARY, DERIVATIONS, SUBJECTS: PACKS ? PACKS.SUBJECTS : [], identify, checkChain, statesFormula, gradeWork, gradeApply, gradeRecall, makeApply, formulaFromDesk, evaluate: evalAt };
+  // every variable a practice task uses: the reader prefers these symbols when the ink is ambiguous
+  function vocabOf(task) {
+    const vs = new Set();
+    const addText = t => { try { const p = parseText(t); (p.clauses || [p]).forEach(c => (c.sides || []).forEach(s => { if (s) LY.freeVars(s, vs); })); } catch (e) { /* skip */ } };
+    if (!task) return vs;
+    if (task.formula) { Object.keys(task.formula.vars || {}).forEach(v => vs.add(v)); if (task.formula.text) addText(task.formula.text); }
+    (task.system || []).forEach(addText); (task.givens || []).forEach(addText);
+    if (task.target) addText(task.target);
+    (task.milestones || []).forEach(m => addText(m.text));
+    if (task.ask) vs.add(task.ask);
+    return vs;
+  }
+
+  const api = { vocabOf, LIBRARY, DERIVATIONS, SUBJECTS: PACKS ? PACKS.SUBJECTS : [], identify, checkChain, statesFormula, gradeWork, gradeApply, gradeRecall, makeApply, formulaFromDesk, evaluate: evalAt };
   root.MI_Formulas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

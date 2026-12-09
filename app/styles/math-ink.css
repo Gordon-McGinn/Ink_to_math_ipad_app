@@ -80,6 +80,11 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .view { height: 100%; min-height: 0; }
 .view[hidden] { display: none; }
 #nb { display: grid; grid-template-columns: minmax(0, 1fr) min(420px, 40%); height: 100%; }
+#nb.noassist { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+#nb.noassist .pane { display: none; }
+.eyebrow { position: relative; }
+.pane-close { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: none; color: var(--ink-muted); font-size: 24px; line-height: 1; border-radius: 50%; cursor: pointer; }
+.pane-close:hover { color: var(--ink); background: var(--emph-soft); }
 .paper { position: relative; overflow-y: auto; overflow-x: hidden; background: var(--paper); overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .stick { position: sticky; top: 0; height: 100%; overflow: hidden; }
 .stick canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
@@ -87,6 +92,10 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 #typed { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; will-change: transform; }
 .tmath { position: absolute; pointer-events: auto; color: var(--ink); white-space: nowrap; line-height: 1; padding: 2px 4px; border-radius: 4px; }
 .tmath.sel { background: var(--accent-soft); }
+.tnote { position: absolute; pointer-events: auto; color: var(--ink); font-size: 19px; line-height: 1.45; padding: 4px 6px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.tnote:hover { background: var(--accent-soft); }
+.noteed { position: absolute; pointer-events: auto; font: inherit; font-size: 19px; line-height: 1.45; color: var(--ink); background: var(--paper-bright); border: 1.5px solid var(--blue); border-radius: 6px; padding: 4px 6px; resize: none; overflow: hidden; min-height: 40px; box-shadow: var(--shadow-note); }
+.noteed:focus { outline: none; }
 .iresult { position: absolute; color: var(--emph); white-space: nowrap; line-height: 1; pointer-events: none; font-weight: 600; }
 .hint { position: absolute; left: clamp(16px, 6vw, 72px); top: 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.6; pointer-events: none; max-width: 34em; }
 .hint b { color: var(--ink); font-weight: 600; }
@@ -189,7 +198,9 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .problem .q .katex-display { margin: .2em 0; text-align: left; }
 .pad { position: relative; height: clamp(220px, 34vh, 340px); border: 1px solid var(--line-blue); border-radius: 8px; overflow: hidden; background: var(--paper); }
 .pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-.pad .padtools { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; }
+.pad .padtools { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; z-index: 2; }
+.pad .pnotes { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.pad .pnotes > * { pointer-events: auto; }
 .pad .padtools .btn { background: var(--paper-bright); }
 .pad .padhint { position: absolute; left: 16px; top: 12px; color: var(--ink-muted); font-size: 13px; pointer-events: none; }
 .readback { display: flex; align-items: center; gap: 12px; min-height: 56px; font-size: 20px; overflow-x: auto; }

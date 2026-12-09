@@ -37,11 +37,13 @@
     <button class="tb" id="tPen" aria-pressed="true" title="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg></button>
     <button class="tb" id="tEraser" aria-pressed="false" title="Eraser (or scribble over ink)"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4 15l9-9 6 6-7 7H8z"/><path d="M9 10l6 6"/></svg></button>
     <button class="tb" id="tLasso" aria-pressed="false" title="Lasso: select ink to fix, move or solve"><svg viewBox="0 0 24 24"><path d="M12 4c5 0 8 2.5 8 5.5S16.4 15 12 15s-8-2.5-8-5.5S7 4 12 4z" stroke-dasharray="3 2.6"/><path d="M7 14c-1 2 0 4 2 4s2 2 1 3"/></svg></button>
+    <button class="tb" id="tText" aria-pressed="false" title="Text: tap the page, then write in cursive (iPad turns it into text) or type"><svg viewBox="0 0 24 24"><path d="M4 18L8.5 6h1L14 18M5.6 14h6.8"/><path d="M15.5 12.5c1-1 3.5-1 3.5 1V18M19 15.3c-3-.4-4.2.6-4.2 1.4 0 1.6 3 1.6 4.2-.6"/></svg></button>
     <span class="sep"></span>
     <button class="tb" id="tUndo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
     <button class="tb" id="tRedo" title="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button>
     <button class="tb" id="tClear" title="Clear page"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
     <span class="sep"></span>
+    <button class="tb" id="tAssist" aria-pressed="false" title="Math Assistant: read, solve and graph the current line"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 7.5h8M8 12h2M14 12h2M8 16h2M14 16h2"/></svg></button>
     <button class="tb" id="tPencil" aria-pressed="false" title="Only draw with Apple Pencil (fingers scroll)"><svg viewBox="0 0 24 24"><path d="M5 19l2-6 8-8 3 3-8 8z"/><path d="M5 19l3-1"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></button>
   </div>
   <button class="tb" id="tSettings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
@@ -56,7 +58,7 @@
       <canvas id="cvBase"></canvas>
       <canvas id="cvLive"></canvas>
       <div id="typed"></div>
-      <div class="hint" id="hint"><b>Write math anywhere on the page.</b> Each line is read as you write; the typed version and answers appear in the Math Assistant. Scribble over ink to erase it, or write a line ending in “=” to get its value right on the page.</div>
+      <div class="hint" id="hint"><b>Write math anywhere on the page.</b> When you want help with a line, tap it with a finger (or press the calculator button) to open the Math Assistant: it shows the typed line and can solve, graph or check it. Scribble over ink to erase it. Tap with two fingers to undo, three to redo.</div>
       <div class="selbar" id="selbar" hidden>
         <button data-sel="fix">Fix symbol</button><button data-sel="math">Math</button><button data-sel="del">Delete</button><button data-sel="done">Done</button>
       </div>
@@ -66,7 +68,7 @@
 
   <aside class="pane" id="pane" aria-label="Math Assistant">
     <div>
-      <div class="eyebrow"><span class="blue-dot"></span>Math Assistant</div>
+      <div class="eyebrow"><span class="blue-dot"></span>Math Assistant<button class="pane-close" id="paneClose" aria-label="Close the Math Assistant" title="Close">×</button></div>
       <div class="ph"><h2>Your line, typed</h2><small id="paneWhere"></small></div>
     </div>
     <div class="engine-status" id="engineStatus" role="status" hidden></div>
@@ -93,7 +95,7 @@
   <div class="prmain">
     <div class="problem"><p class="lbl" id="pPrompt">Practice</p><div class="q" id="pQ"></div><div class="given" id="pGiven" hidden></div></div>
     <div class="pad" id="pPad"><canvas id="cvPad"></canvas><canvas id="cvPadLive"></canvas><div class="padhint" id="pHint">Write your answer here. For two answers, separate them with a comma.</div>
-      <div class="padtools"><button class="btn" id="pUndo">Undo</button><button class="btn" id="pClear">Clear</button></div></div>
+      <div class="pnotes" id="pNotes"></div><div class="padtools"><button class="btn" id="pText" title="Add a line of text: write in cursive with Apple Pencil (iPad turns it into text) or type">Text</button><button class="btn" id="pUndo">Undo</button><button class="btn" id="pClear">Clear</button></div></div>
     <div class="readback"><span class="lbl" style="margin:0">Reads as</span><div id="pRead"><span class="empty">—</span></div></div>
     <div class="row"><button class="btn primary" id="pCheck">Check</button><button class="btn" id="pNext">Next problem</button><button class="btn ghost" id="pShow">Show solution</button></div>
     <div id="pFb"></div>

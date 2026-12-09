@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "start": "npx --yes http-server app -p 8765 -c-1",
-    "test": "node test/t_symbols.js && node test/t_expr.js && node test/t_solver.js && node test/t_practice.js && node test/t_latex.js && node test/t_formulas.js && node test/t_fn.js && node test/t_notation.js && node test/t_grading.js"
+    "test": "node test/t_symbols.js && node test/t_expr.js && node test/t_solver.js && node test/t_practice.js && node test/t_latex.js && node test/t_formulas.js && node test/t_fn.js && node test/t_notation.js && node test/t_grading.js && node test/t_context.js"
   },
   "license": "ISC",
   "dependencies": {

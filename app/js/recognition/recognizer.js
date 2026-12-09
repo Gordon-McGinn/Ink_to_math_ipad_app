@@ -116,6 +116,7 @@
   function buildBuiltins() {
     for (const label of Object.keys(GL.G)) {
       const ns = GL.G[label].map(v => v.length);
+      if ((GL.TWINS || []).includes(label)) { strokeRange[label] = [Math.min.apply(null, ns), Math.max.apply(null, ns)]; continue; }   // scored from their lowercase twin
       strokeRange[label] = [Math.min.apply(null, ns), Math.max.apply(null, ns)];
       for (const v of GL.G[label]) {
         for (const [kind, k] of AUG) addTemplate(label, kind === 'id' ? v : transform(v, kind, k), false);
@@ -127,6 +128,12 @@
     for (const s of samples || []) if (s && s.strokes && s.strokes.length) addTemplate(s.label, s.strokes, true, s.id);
   }
   function setEnabled(labels) { enabled = labels ? new Set(labels) : null; }
+  // Context: the symbols the current problem uses (e.g. μ ρ v D L in a pipe-flow problem). They are always
+  // readable, even when switched off in Settings, and win close calls; other letters lose close calls.
+  let context = null;
+  const LETTERISH = l => /^[A-Za-z]$/.test(l) || GL.GREEK_LOWER.includes(l) || GL.GREEK_UPPER.includes(l);
+  function setContext(labels) { context = labels && labels.size !== undefined ? labels : labels ? new Set(labels) : null; }
+  function contextCost(label) { if (!context) return 0; if (context.has(label)) return -0.22; return LETTERISH(label) ? 0.14 : 0; }
 
   // optional external classifier (future model hook)
   let external = null;
@@ -142,17 +149,24 @@
     const best = {};
     let bestAll = Infinity;
     for (const t of templates) {
-      if (enabled && !enabled.has(t.label) && !t.user) continue;
+      if (enabled && !enabled.has(t.label) && !t.user && !(context && context.has(t.label))) continue;
       const dar = Math.abs(ar - t.ar);
       if (dar > 1.5) continue;
       if (t.user ? ns !== t.ns && Math.abs(ns - t.ns) > 1 : (ns > strokeRange[t.label][1] || ns < strokeRange[t.label][0] - 1 || Math.abs(ns - t.ns) > 1)) continue;
-      const extra = 0.4 * dar + 0.3 * Math.abs(ns - t.ns) + (GL.PRIOR[t.label] || 0.2);
+      const extra = 0.4 * dar + 0.3 * Math.abs(ns - t.ns) + (GL.PRIOR[t.label] || 0.2) + contextCost(t.label);
       const limit = Math.min(best[t.label] === undefined ? Infinity : best[t.label], bestAll + 3) ;
       let d = greedyMatch(cloud, t.cloud, (limit - extra) / (t.user ? USER_BONUS : 1));
       if (t.user) d *= USER_BONUS;
       const tot = d + extra;
       if (best[t.label] === undefined || tot < best[t.label]) best[t.label] = tot;
       if (tot < bestAll) bestAll = tot;
+    }
+    // C S U V W X Z O have the same shape as c s u … : their cost is the lowercase cost plus their own prior
+    for (const U of GL.TWINS || []) {
+      const lo = U.toLowerCase();
+      if (best[lo] === undefined || (enabled && !enabled.has(U) && !(context && context.has(U)))) continue;
+      const v = best[lo] - (GL.PRIOR[lo] || 0.2) + (GL.PRIOR[U] || 0.2) + contextCost(U) - contextCost(lo);
+      if (best[U] === undefined || v < best[U]) best[U] = v;
     }
     return Object.keys(best).map(k => ({ label: k, cost: best[k] })).filter(c => isFinite(c.cost)).sort((a, b) => a.cost - b.cost).slice(0, 8);
   }
@@ -365,7 +379,7 @@
   }
 
   function groupCost(ss, refH, cache) {
-    const key = ss.map(s => s.id).sort().join('_');
+    const key = ss.map(s => s.id).sort().join('_') + (context ? '|' + [...context].sort().join('') : '');   // costs depend on the context
     let r = cache.get(key);
     if (!r) { r = classifyStrokes(ss, refH); cache.set(key, r); }
     let pen = 0;
@@ -485,7 +499,7 @@
 
   if (GL) buildBuiltins();
 
-  const api = { toCloud, classify, segment, setUserSamples, setEnabled, setExternalClassifier, templates, bboxOf, info, isDot, isFlat, estimateRefH, labels: () => Object.keys(GL.G) };
+  const api = { toCloud, classify, segment, setUserSamples, setEnabled, setContext, setExternalClassifier, templates, bboxOf, info, isDot, isFlat, estimateRefH, labels: () => Object.keys(GL.G) };
   root.MI_Recognizer = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

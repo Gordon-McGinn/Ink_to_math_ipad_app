@@ -137,6 +137,14 @@
   G['R'] = [[L([0.12, 0], [0.12, 1]), J(L([0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.32, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5], [0.4, 0.5], [0.9, 1]))],
     [J(L([0.12, 1], [0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.32, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5], [0.4, 0.5], [0.9, 1]))]];
   G['T'] = [[L([0, 0], [1, 0]), L([0.5, 0], [0.5, 1])], [J(L([0, 0], [1, 0])), L([0.5, 0.02], [0.52, 1])]];
+  // capitals with a shape of their own
+  G['I'] = [[L([0.5, 0], [0.5, 1]), L([0.1, 0], [0.9, 0]), L([0.1, 1], [0.9, 1])], [L([0.1, 0], [0.9, 0]), L([0.5, 0], [0.5, 1]), L([0.1, 1], [0.9, 1])]];
+  G['K'] = [[L([0.12, 0], [0.12, 1]), L([0.88, 0], [0.14, 0.55]), L([0.38, 0.38], [0.9, 1])], [L([0.12, 0], [0.12, 1]), L([0.88, 0], [0.14, 0.55], [0.9, 1])]];
+  G['Y'] = [[L([0, 0], [0.5, 0.5]), L([1, 0], [0.5, 0.5], [0.5, 1])], [L([0, 0], [0.5, 0.5], [0.5, 1]), L([1, 0], [0.5, 0.5])]];
+  G['P'] = [[J(L([0.12, 1], [0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.35, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5]))], [L([0.12, 0], [0.12, 1]), J(L([0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.35, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5]))]];
+  // capitals shaped like their lowercase letter: the same strokes, told apart by size (layout.js)
+  const TWINS = 'CSUVWXZO'.split('');
+  TWINS.forEach(U => { G[U] = G[U.toLowerCase()].map(v => v.map(s => s.slice())); });
 
   // ---- relations, arrows, calculus and vector symbols
   G['<'] = [[L([0.95, 0], [0.05, 0.5], [0.95, 1])]];
@@ -192,10 +200,11 @@
   // Symbol sets for Train → Quick calibration
   // Symbols always read, even with Greek letters turned off
   const ALWAYS = ['θ', 'π', 'Δ', 'Σ'];
-  const CAPS = 'ABDEFGHJLMNQRT'.split('');
+  const CAPS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   const SETS = [
     { id: 'basics', label: 'Digits & operators', symbols: '0123456789+()√∫'.split('') },
     { id: 'letters', label: 'Common letters', symbols: 'xyzabcdektnsolijq'.split('') },
+    { id: 'moreLetters', label: 'More lowercase', symbols: 'fghmpruvw'.split('') },
     { id: 'capitals', label: 'Capital letters', symbols: CAPS },
     { id: 'notation', label: 'Relations, arrows, ∂, ∇', symbols: ['<', '>', '≤', '≥', '≠', '≈', '→', '⇒', '∂', '∇'] },
     { id: 'greekLower', label: 'Greek lowercase', symbols: GREEK_LOWER },
@@ -219,7 +228,7 @@
   'βδζθλξψ'.split('').concat(GREEK_UPPER).forEach(c => META[c] = { cls: 'full', kind: 'letter' });
   'lq'.split('').forEach(c => META[c] = { cls: c === 'l' ? 'full' : 'desc', kind: 'letter' });
   META['j'] = { cls: 'desc', kind: 'letter' };
-  CAPS.concat('CSUVWXZPYKO'.split('')).forEach(c => META[c] = { cls: 'full', kind: 'letter' });
+  CAPS.forEach(c => META[c] = { cls: 'full', kind: 'letter' });
   META['∂'] = { cls: 'full', kind: 'letter' };
   META['∇'] = { cls: 'full', kind: 'letter' };
   ['+', '-', '=', '×', '·', '÷', '/', '<', '>', '≤', '≥', '≠', '≈', '→', '⇒'].forEach(c => META[c] = { cls: 'op', kind: 'op' });
@@ -247,9 +256,10 @@
   Object.assign(PRIOR, { 'χ': 0.6, 'Φ': 0.55, 'φ': 0.5, 'Θ': 0.45, 'σ': 0.45, 'α': 0.4, 'ρ': 0.4, 'ω': 0.4, 'Σ': 0.4, 'Γ': 0.4, 'δ': 0.35, 'β': 0.35 });
   // capitals and notation that resemble digits or common letters must win clearly
   Object.assign(PRIOR, { l: 0.35, j: 0.4, q: 0.45, A: 0.3, B: 0.5, D: 0.4, E: 0.3, F: 0.3, G: 0.5, H: 0.3, J: 0.5, L: 0.3, M: 0.3, N: 0.35, Q: 0.55, R: 0.35, T: 0.35,
+    I: 0.6, K: 0.35, Y: 0.4, P: 0.4, C: 0.4, S: 0.4, U: 0.4, V: 0.4, W: 0.4, X: 0.35, Z: 0.4, O: 0.6,
     '<': 0.35, '>': 0.35, '≤': 0.3, '≥': 0.3, '≠': 0.2, '≈': 0.3, '→': 0.25, '⇒': 0.3, '∂': 0.4, '∇': 0.4 });
 
-  const api = { G, META, PRIOR, GREEK, GREEK_EXTRA, GREEK_LOWER, GREEK_UPPER, ALWAYS, CAPS, SETS, helpers: { L, A, Q, J } };
+  const api = { G, META, PRIOR, GREEK, GREEK_EXTRA, GREEK_LOWER, GREEK_UPPER, ALWAYS, CAPS, TWINS, SETS, helpers: { L, A, Q, J } };
   root.MI_Glyphs = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

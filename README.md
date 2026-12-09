@@ -16,6 +16,7 @@ Handwriting-to-math for iPad. You write with Apple Pencil, it typesets what you 
 | — | Lines ending in `=` get their value written in red next to them; `a = 5` defines `a` for the lines below |
 | — | Simplify, expand, factor, derivative (rule names), integral (indefinite and definite) |
 | — | Scribble over ink to erase it; Pencil-only mode (fingers scroll); **two-finger tap = undo, three-finger tap = redo** (one finger never undoes); everything saved on the device |
+| — | **Text tool (Aa)**: tap the page, then write in cursive with Apple Pencil; iPadOS Scribble turns it into text, offline. Typing works too. On the practice pad the **Text** button adds a reason line that counts toward the grade |
 | — | Words and reasoning marks inline: "let", "since", "where", "for all", ∴ ∵ ⇒ →, cursive words shown as prose |
 
 ## Part of McGinn's Desk
@@ -62,7 +63,7 @@ Run it locally by serving the `app` folder, for example with `npx http-server ap
 - **Words and logic.** About 150 words are read as prose (let, since, where, thus, for, all, assume, substitute, …); any separate lowercase word of 5+ letters is too, and a long cursive scribble shows as a grey placeholder. Words split a line into clauses, so "let θ = T − T_f" or "∴ η = 1 − T_L/T_H" still checks the maths. Write ∴ and ∵ as three dots (triangle up / down); "..." in a row is an ellipsis. Relations: = < > ≤ ≥ ≠ ≈, arrows → ⇒.
 - **Vectors.** Arrow, hat, bar and dot accents (\vec(F), \hat(i), ẋ, ẍ). × between vectors is the cross product, · the dot product; î ĵ k̂ are the axes, so \vec(M)=\vec(r)\times \vec(F) is checked with random 3-vectors.
 - **Calculus.** d/dx, rac(dy,dx), rac(\partial T,\partial x), rac(\partial^(2)T,\partial x^(2)), ∇, definite integrals. Derivatives of known expressions are evaluated numerically; derivatives of unknown functions (dT/dt in an ODE) are kept as named quantities.
-- **Capitals.** A B D E F G H J L M N Q R T are templates; C S U V W X Z P Y K O are read as capitals when they stand as tall as the digits on the line.
+- **Capitals.** Every letter A–Z can be read and trained. A B D E F G H I J K L M N P Q R T Y have their own shapes; C O S U V W X Z share their lowercase shape and are told apart by size (as tall as the digits → capital).
 
 ## Practice and grading
 
@@ -72,6 +73,9 @@ Practice has four modes (right-hand column):
 - **Derive:** prove a result from givens, e.g. Hagen–Poiseuille from Darcy–Weisbach, Carnot efficiency, lumped capacitance, closed-loop transfer function, moment of a force. Write it **over several lines**; each line is read separately.
 - **Recall:** write a formula from its name and symbol list.
 - **Apply:** a formula with random numbers in sensible ranges; find the missing quantity.
+
+**Reading with the problem in mind:** on the practice pad the reader knows the problem's symbols (from its givens, definitions and target, plus anything you introduce with "let"). Those symbols are always readable, even Greek ones switched off in Settings, and win close calls: a q next to "=" stays q instead of 9, k stays lowercase, and an arrow that breaks a line is retried as a fraction bar. If a line doesn't parse, or uses a symbol foreign to the problem, close second choices are tried and the reading that fits is kept. On synthetic handwriting this lifts whole-line accuracy from 23% to 86% (messy writing: 17% to 53%); 
+ode test/t_context.js measures it.
 
 **How work is graded** (MI_Formulas.gradeWork): the problem defines a small world (random values for the base quantities, the problem's definitions applied in order). Every = you write must hold in that world.
 - A wrong step is diagnosed: *off by a constant factor* (e.g. a dropped ½), *sign error*, *off by a constant*, or *vector vs scalar*.
@@ -162,6 +166,7 @@ node test/t_latex.js       # model LaTeX -> solver text
 node test/t_formulas.js    # known formulas, step checking, Greek/bar/Re round trip
 node test/t_fn.js          # sin/cos/tan/ln/log found in synthetic handwriting (AMT=1.5 for messier)
 node test/t_notation.js    # words, ∴/∵, vectors, ∂, d/dx, relations, round trips
+node test/t_context.js     # reading with the problem's symbols vs without (AMT=1.4 for messier)
 node test/t_grading.js     # every library formula and derivation, grading and error diagnosis, Apply, Recall, Desk equations
 node test/texo_cases.js    # writes synthetic ink (AMT=1.6 for messy) to test/out/ for a Texo vs templates check
 python3 test/flow.py       # headless Chrome walk-through (needs Playwright)

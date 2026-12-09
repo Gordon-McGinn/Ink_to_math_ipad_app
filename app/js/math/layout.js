@@ -189,13 +189,22 @@
       else lev[k] = 0;
     }
     // x written as tall as the digits or capitals beside it is X (same for C S U V W Z P Y K)
-    const firmH = nodes.filter((n, k) => lev[k] === 0 && n.k === 'atom' && !CASE_UP[n.label] && ((META[n.label] || {}).cls === 'full')).map(n => n.h);
+    const firmH = nodes.filter((n, k) => lev[k] === 0 && n.k === 'atom' && !CASE_UP[n.label] && !CASE_DOWN[n.label] && ((META[n.label] || {}).cls === 'full')).map(n => n.h);
     if (firmH.length) {
       const fullH = median(firmH);
       nodes.forEach((n, k) => {
-        if (lev[k] !== 0 || n.k !== 'atom' || !CASE_UP[n.label] || n.sym.forced) return;
+        if (lev[k] !== 0 || n.k !== 'atom' || n.sym.forced) return;
+        // and the other way: a C, S, P … written only as tall as the small letters is lowercase
+        if (CASE_DOWN[n.label]) {
+          const lo = CASE_DOWN[n.label], hangs = n.y1 > lineBase + 0.2 * fullH;
+          if (CTX && CTX.has(n.label) && !CTX.has(lo)) return;
+          if ((lo === 'p' || lo === 'y') ? hangs : n.h < 0.7 * fullH) n.label = lo;
+          return;
+        }
+        if (!CASE_UP[n.label]) return;
         if (n.sym.cands.some(c => DIGIT.test(c.label) && c.cost - n.sym.cands[0].cost < 0.5)) return;   // s or 5? leave it to the context rules
         const desc = n.label === 'p' || n.label === 'y';   // p and y hang below the line; P and Y sit on it
+        if (CTX && CTX.has(n.label) && !CTX.has(CASE_UP[n.label])) return;   // the problem writes it lowercase
         if (n.h >= 0.82 * fullH && Math.abs(n.y1 - lineBase) < (desc ? 0.16 : 0.25) * fullH) n.label = CASE_UP[n.label];
       });
     }
@@ -217,6 +226,7 @@
   const REL_OPS = ['<', '>', '≤', '≥', '≠', '≈'];
   const LOGIC_OPS = ['∴', '∵', '⇒', '→', '⇔'];
   const CASE_UP = { c: 'C', s: 'S', u: 'U', v: 'V', w: 'W', x: 'X', z: 'Z', p: 'P', y: 'Y', k: 'K' };
+  const CASE_DOWN = { O: 'o' }; Object.keys(CASE_UP).forEach(k => { CASE_DOWN[CASE_UP[k]] = k; });
   const FNS = ['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'log', 'exp', 'ln'];
   const ALIAS = {
     s: ['s', '5'], i: ['i', '1'], n: ['n', 'h', 'r', 'm', 'u', 'η'], c: ['c', '(', 'e', '0'], o: ['o', '0', 'a', 'c', '6', 'd', 'b', 'σ', 'α'],
@@ -359,12 +369,22 @@
     return null;
   }
 
+  let CTX = null;   // symbol labels the current problem uses (set by analyzeSymbols)
   function relabelContext(nodes) {
     const isNum = n => n && n.k === 'atom' && DIGIT.test(n.label);
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (n.k !== 'atom' || n.sym.forced || n.inFn) continue;
       const prev = nodes[i - 1], next = nodes[i + 1];
+      if (CTX) {
+        // the problem uses this letter: keep it. A lone digit that could be one of the problem's letters becomes it.
+        if (CTX.has(n.label) && isLetter(n.label)) continue;
+        if (DIGIT.test(n.label) && !isNum(prev) && !isNum(next) && !(prev && prev.label === '.') && !(next && next.label === '.')) {
+          const top = n.sym.cands[0] ? n.sym.cands[0].cost : 0;
+          const lc = n.sym.cands.find(c => CTX.has(c.label) && isLetter(c.label));
+          if (lc && lc.cost - top < 0.45) { n.label = lc.label; continue; }
+        }
+      }
       const near = lab => { const p = acceptable(n.sym, lab); return p !== null && p < 0.5; };
       const PAIR = { s: '5', z: '2', g: '9', b: '6', q: '9' };
       if (PAIR[n.label] && !n.inFn) {
@@ -983,9 +1003,7 @@
   }
 
   // ---------- main entry ----------
-  function analyzeSymbols(symbols, refH, opts) {
-    opts = opts || {};
-    const noFn = new Set(opts.noFn || []);
+  function analyzeOnce(symbols, refH, noFn) {
     const nodes = symbols.map(atom);
     const tree = structure(nodes, refH);
     const toks = tokenize(tree, noFn);
@@ -993,8 +1011,70 @@
     try { res.parsed = parseLine(toks); } catch (e) { res.error = e.message || String(e); }
     return res;
   }
+  // variables a reading uses that the problem doesn't know
+  function strangers(res, vocab) {
+    if (!vocab || !res.parsed) return 0;
+    const vs = new Set();
+    (res.parsed.clauses || [res.parsed]).forEach(c => (c.sides || []).forEach(s => { if (s) freeVars(s, vs); }));
+    let n = 0; vs.forEach(v => { if (!vocab.has(v)) n++; });
+    return n;
+  }
+  // opts: { noFn, vocab: Set of variable names the problem uses (e.g. 'mu', 'vbar', 'T_f') }
+  // When the first reading doesn't parse, or uses symbols foreign to the problem, close second choices
+  // are tried one symbol at a time and the reading that parses with the problem's symbols is kept.
+  function analyzeSymbols(symbols, refH, opts) {
+    opts = opts || {};
+    const noFn = new Set(opts.noFn || []), vocab = opts.vocab || null;
+    CTX = vocab ? labelsOfVars(vocab) : null;
+    try { return rescore(symbols, refH, opts, noFn, vocab); } finally { CTX = null; }
+  }
+  // arrows and fraction bars look alike: an arrow that breaks the line is tried as a bar
+  const STRUCT_ALT = { '→': '-', '⇒': '=' };
+  function rescore(symbols, refH, opts, noFn, vocab) {
+    let best = analyzeOnce(symbols, refH, noFn);
+    const score = r => (r.error ? 10 : 0) + strangers(r, vocab);
+    let bs = score(best);
+    if (!bs || opts.rescore === false) return best;
+    const amb = [];
+    symbols.forEach((s, i) => {
+      if (s.forced || !s.cands || !s.cands.length) return;
+      const top = s.cands.find(c => c.label === s.label) || s.cands[0];
+      s.cands.forEach(c => { const gap = c.cost - top.cost; if (c.label !== s.label && gap < 0.5 && gap > -0.5) amb.push({ i, label: c.label, gap: Math.max(0, gap) }); });
+      if (STRUCT_ALT[s.label] && best.error) amb.push({ i, label: STRUCT_ALT[s.label], gap: 0.35 });
+    });
+    amb.sort((a, b) => a.gap - b.gap);
+    let cur = symbols;
+    for (let round = 0; round < (vocab ? 2 : 1) && bs; round++) {
+      let pick = null;
+      for (const a of amb.slice(0, 10)) {
+        if (cur[a.i].label === a.label) continue;
+        const trial = cur.slice(); trial[a.i] = Object.assign({}, cur[a.i], { label: a.label });
+        const r = analyzeOnce(trial, refH, noFn), sc = score(r) + a.gap;
+        if (sc < bs - 0.3 && (!pick || sc < pick.sc)) pick = { r, sc, trial };
+      }
+      if (!pick) break;
+      best = pick.r; cur = pick.trial; bs = score(best);
+    }
+    if (cur !== symbols) best.relabeled = cur.map((s, i) => s.label !== symbols[i].label ? { key: s.key, label: s.label } : null).filter(Boolean);
+    return best;
+  }
+  // the symbol labels that write a set of variable names: mu → μ, vbar → v, T_f → T f, Deltap → Δ p, Re → R e
+  function labelsOfVars(names) {
+    const out = new Set(), back = {};
+    Object.keys(GREEK).forEach(k => { back[GREEK[k]] = k; });
+    const add = part => {
+      if (!part) return;
+      part = part.replace(/(vec|hat|ddot|dot|bar|tilde)$/, '');
+      if (back[part]) { out.add(back[part]); return; }
+      const m = /^(Delta|nabla)(.*)$/.exec(part);
+      if (m) { out.add(m[1] === 'Delta' ? 'Δ' : '∇'); add(m[2]); return; }
+      for (const ch of part) if (/[A-Za-z0-9]/.test(ch)) out.add(ch);
+    };
+    for (const n of names) { if (/__/.test(n)) continue; n.split('_').forEach(add); }
+    return out;
+  }
 
-  const api = { symTex, varText, GREEK_NAMES, textToTokens, analyzeSymbols, structure, tokenize, toTex, parseLine, parseTokens, toMath, toNerd, astTex, freeVars, contains, ParseError };
+  const api = { symTex, varText, GREEK_NAMES, textToTokens, analyzeSymbols, labelsOfVars, structure, tokenize, toTex, parseLine, parseTokens, toMath, toNerd, astTex, freeVars, contains, ParseError };
   root.MI_Layout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

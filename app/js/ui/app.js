@@ -19,15 +19,14 @@
   };
   const S = {
     view: 'nb', tool: 'pen',
-    settings: Object.assign({ pencilOnly: false, pencilAsked: false, scratch: true, learn: true, disabled: [], engine: 'templates', greek: false }, store.get('settings', {})),
+    settings: Object.assign({ pencilOnly: false, pencilAsked: false, scratch: true, learn: true, disabled: [], engine: 'templates', greek: false, assist: false }, store.get('settings', {})),
     nb: store.get('notebook', null),
     samples: store.get('samples', []),
     stats: Object.assign({ topics: {}, streak: 0, best: 0 }, store.get('stats', {})),
     hist: [], fut: [], active: null, sel: null, action: null
   };
-  let firstRunInk = false;
-  const firstRun = !S.nb;
   if (!S.nb) S.nb = { strokes: [], typed: [], ov: { groups: [], noFn: [] }, seq: 1 };
+  if (!S.nb.notes) S.nb.notes = [];   // text written with the Text tool: { id, x, y, w, text }
   const saveSettings = () => store.set('settings', S.settings);
   let saveT = 0;
   const saveNb = () => { clearTimeout(saveT); saveT = setTimeout(() => { if (!store.set('notebook', S.nb)) toast('Storage is full — older pages may not be kept'); }, 400); };
@@ -84,9 +83,9 @@
   const strokeById = () => new Map(S.nb.strokes.map(s => [s.id, s]));
 
   // ---------- undo ----------
-  const snap = () => ({ strokes: S.nb.strokes.slice(), typed: S.nb.typed.slice(), ov: JSON.parse(JSON.stringify(S.nb.ov)), active: S.active ? JSON.parse(JSON.stringify(S.active)) : null });
+  const snap = () => ({ strokes: S.nb.strokes.slice(), typed: S.nb.typed.slice(), notes: S.nb.notes.slice(), ov: JSON.parse(JSON.stringify(S.nb.ov)), active: S.active ? JSON.parse(JSON.stringify(S.active)) : null });
   function commit() { S.hist.push(snap()); if (S.hist.length > 100) S.hist.shift(); S.fut = []; updUndo(); }
-  function restore(sn) { S.nb.strokes = sn.strokes; S.nb.typed = sn.typed; S.nb.ov = sn.ov; S.active = sn.active; groupCache.clear(); rowCache.clear(); clearSel(); changed(); }
+  function restore(sn) { closeNoteEditor(false); S.nb.strokes = sn.strokes; S.nb.typed = sn.typed; S.nb.notes = sn.notes || []; S.nb.ov = sn.ov; S.active = sn.active; groupCache.clear(); rowCache.clear(); clearSel(); changed(); }
   function undo() { if (!S.hist.length) return; S.fut.push(snap()); restore(S.hist.pop()); updUndo(); }
   function redo() { if (!S.fut.length) return; S.hist.push(snap()); restore(S.fut.pop()); updUndo(); }
   function updUndo() { $('tUndo').disabled = !S.hist.length; $('tRedo').disabled = !S.fut.length; }
@@ -136,10 +135,13 @@
     if (rowCache.size > 300) rowCache.delete(rowCache.keys().next().value);
     return r;
   }
-  function recognizeStrokes(strokes, ov) {
+  // ctx (practice): { labels: Set of symbol labels, vocab: Set of variable names } the problem uses
+  function recognizeStrokes(strokes, ov, ctx) {
     if (!strokes.length) return null;
-    const seg = R.segment(strokes, ov || { groups: [], noFn: [] }, groupCache);
-    const lay = LY.analyzeSymbols(seg.symbols, seg.refH, { noFn: (ov && ov.noFn) || [] });
+    let seg;
+    R.setContext(ctx ? ctx.labels : null);
+    try { seg = R.segment(strokes, ov || { groups: [], noFn: [] }, groupCache); } finally { R.setContext(null); }
+    const lay = LY.analyzeSymbols(seg.symbols, seg.refH, { noFn: (ov && ov.noFn) || [], vocab: ctx ? ctx.vocab : null });
     return { seg, lay, symByKey: new Map(seg.symbols.map(s => [s.key, s])), ids: strokes.map(s => s.id) };
   }
   const rowOf = id => rows.find(r => r.ids.includes(id));
@@ -160,6 +162,7 @@
     let maxY = 0;
     for (const s of S.nb.strokes) maxY = Math.max(maxY, bb(s).y1);
     for (const t of S.nb.typed) maxY = Math.max(maxY, t.y + t.h);
+    for (const n of S.nb.notes) maxY = Math.max(maxY, n.y + 40);
     const pageH = Math.max(maxY + H * 1.2, H * 2.5);
     $('spacer').style.height = Math.max(0, pageH - H) + 'px';
   }
@@ -252,6 +255,7 @@
       e.preventDefault();
       try { el.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
       const p = pt(e), tool = (e.buttons & 32) ? 'eraser' : (cfg.tool ? cfg.tool() : 'pen');
+      if (tool === 'text') { if (cfg.onTextAt) cfg.onTextAt(p); return; }
       const t0 = performance.now();
       if (tool === 'pen') cur = { kind: 'pen', pid: e.pointerId, t0, s: { id: null, pts: [[r1(p[0]), r1(p[1]), r2(e.pressure || 0.5), 0]] } };
       else if (tool === 'eraser') { cur = { kind: 'eraser', pid: e.pointerId, last: p }; cfg.onEraseStart && cfg.onEraseStart(); cfg.onErase && cfg.onErase(p); }
@@ -323,7 +327,6 @@
     onStroke(s) {
       if (S.settings.scratch && scratchOut(s)) return;
       commit();
-      firstRunInk = false;
       S.nb.strokes.push(s);
       S.active = { kind: 'row', ids: [s.id] };
       $('hint').hidden = true;
@@ -359,6 +362,7 @@
     },
     onMoveEnd() { groupCache.clear(); rowCache.clear(); changed(); },
     onTap(p) { tapAt(p); },
+    onTextAt(p) { const hit = noteAt(p); if (hit) editNote(hit); else editNote(null, p); },
     onUndo: () => undo(), onRedo: () => redo()
   });
   function inPoly(q, poly) {
@@ -406,7 +410,7 @@
     const ids = Array.from(S.sel.ids);
     if (a.dataset.sel === 'del') { commit(); S.nb.strokes = S.nb.strokes.filter(s => !S.sel.ids.has(s.id)); clearSel(); changed(); }
     else if (a.dataset.sel === 'done') { clearSel(); requestDraw(); }
-    else if (a.dataset.sel === 'math') { S.active = { kind: 'sel', ids }; clearSel(); requestDraw(); renderPane(); }
+    else if (a.dataset.sel === 'math') { S.active = { kind: 'sel', ids }; clearSel(); requestDraw(); openAssist(); }
     else if (a.dataset.sel === 'fix') {
       const map = strokeById(); const strokes = ids.map(id => map.get(id)).filter(Boolean);
       const cands = R.classify(strokes.map(s => s.pts));
@@ -415,9 +419,9 @@
     }
   });
   function tapAt(p) {
-    for (const t of S.nb.typed) if (p[0] > t.x - 6 && p[0] < t.x + (t.w || 200) + 6 && p[1] > t.y - 6 && p[1] < t.y + t.h + 6) { S.active = { kind: 'typed', id: t.id }; requestDraw(); renderPane(); renderTyped(); return; }
+    for (const t of S.nb.typed) if (p[0] > t.x - 6 && p[0] < t.x + (t.w || 200) + 6 && p[1] > t.y - 6 && p[1] < t.y + t.h + 6) { S.active = { kind: 'typed', id: t.id }; requestDraw(); openAssist(); renderTyped(); return; }
     const r = rows.find(r => p[1] > r.y0 - 16 && p[1] < r.y1 + 16 && p[0] > r.x0 - 40 && p[0] < r.x1 + 120);
-    if (r) { S.active = { kind: 'row', key: r.key, ids: r.ids.slice() }; requestDraw(); renderPane(); }
+    if (r) { S.active = { kind: 'row', key: r.key, ids: r.ids.slice() }; requestDraw(); openAssist(); }
   }
 
   // ---------- change pipeline ----------
@@ -434,10 +438,43 @@
     if (S.active && S.active.kind === 'sel') { const map = strokeById(); S.active.ids = S.active.ids.filter(id => map.has(id)); if (!S.active.ids.length) S.active = null; }
     if (S.active && S.active.kind === 'typed' && !S.nb.typed.some(t => t.id === S.active.id)) S.active = null;
     updatePageHeight(); requestDraw(); saveNb();
-    $('hint').hidden = !!(S.nb.strokes.length || S.nb.typed.length) && !firstRunInk;
-    clearTimeout(paneT); paneT = setTimeout(renderPane, quick ? 120 : 40);
-    clearTimeout(inlineT); inlineT = setTimeout(refreshInline, 260);
+    $('hint').hidden = !!(S.nb.strokes.length || S.nb.typed.length);
+    // the assistant reads only when it is open, and waits for a pause in the writing
+    clearTimeout(paneT); clearTimeout(inlineT);
+    if (S.settings.assist) { paneT = setTimeout(renderPane, fromStroke ? 700 : quick ? 200 : 60); inlineT = setTimeout(refreshInline, fromStroke ? 900 : 300); }
+    else if (inlineResults.length) { inlineResults = []; }
     renderTyped();
+  }
+
+  // ---------- text notes: write in cursive (iPad turns it into text with Scribble) or type ----------
+  let noteEd = null;   // { el, note, x, y }
+  const noteAt = p => S.nb.notes.find(n => p[0] > n.x - 8 && p[0] < n.x + (n.w || 320) + 8 && p[1] > n.y - 8 && p[1] < n.y + 44);
+  function editNote(note, p) {
+    closeNoteEditor(true);
+    const x = note ? note.x : Math.max(8, p[0] - 6), y = note ? note.y : Math.max(4, p[1] - 22);
+    const ta = document.createElement('textarea');
+    ta.className = 'noteed'; ta.rows = 1; ta.value = note ? note.text : '';
+    ta.placeholder = 'Write here in cursive with Apple Pencil, or type';
+    ta.setAttribute('autocapitalize', 'sentences'); ta.spellcheck = true;
+    ta.style.left = x + 'px'; ta.style.top = y + 'px'; ta.style.width = Math.max(220, Math.min(620, W - x - 16)) + 'px';
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeNoteEditor(true); } else if (e.key === 'Escape') { e.preventDefault(); closeNoteEditor(false); } });
+    ta.addEventListener('blur', () => setTimeout(() => { if (noteEd && noteEd.el === ta) closeNoteEditor(true); }, 150));
+    noteEd = { el: ta, note, x, y };
+    renderTyped(); grow();
+    setTimeout(() => ta.focus(), 0);
+  }
+  function closeNoteEditor(save) {
+    if (!noteEd) return;
+    const { el, note, x, y } = noteEd; noteEd = null;
+    const text = el.value.replace(/\s+/g, ' ').trim();
+    if (save && text !== (note ? note.text : '')) {
+      commit();
+      if (note) S.nb.notes = text ? S.nb.notes.map(n => n.id === note.id ? Object.assign({}, n, { text }) : n) : S.nb.notes.filter(n => n.id !== note.id);
+      else if (text) S.nb.notes = S.nb.notes.concat([{ id: newId(), x, y, w: Math.max(220, Math.min(620, W - x - 16)), text }]);
+      changed();
+    } else renderTyped();
   }
 
   // ---------- typed math + inline answers ----------
@@ -449,7 +486,7 @@
       d.style.left = t.x + 'px'; d.style.top = t.y + 'px';
       d.style.fontSize = Math.max(16, Math.min(60, t.h / (/\\frac|\\int|\\sqrt/.test(t.tex) ? 2.3 : 1.25))) + 'px';
       kt(d, t.tex, { displayMode: false });
-      d.addEventListener('click', () => { S.active = { kind: 'typed', id: t.id }; renderTyped(); requestDraw(); renderPane(); });
+      d.addEventListener('click', () => { S.active = { kind: 'typed', id: t.id }; renderTyped(); requestDraw(); openAssist(); });
       frag.appendChild(d);
     }
     for (const r of inlineResults) {
@@ -457,6 +494,15 @@
       d.style.left = r.x + 'px'; d.style.top = r.y + 'px'; d.style.fontSize = r.size + 'px';
       kt(d, r.tex, { displayMode: false }); frag.appendChild(d);
     }
+    for (const n of S.nb.notes) {
+      if (noteEd && noteEd.note && noteEd.note.id === n.id) continue;
+      const d = document.createElement('div'); d.className = 'tnote';
+      d.style.left = n.x + 'px'; d.style.top = n.y + 'px'; if (n.w) d.style.width = n.w + 'px';
+      d.textContent = n.text;
+      d.addEventListener('click', () => editNote(n));
+      frag.appendChild(d);
+    }
+    if (noteEd) frag.appendChild(noteEd.el);
     typedEl.replaceChildren(frag);
     const els = typedEl.querySelectorAll('.tmath');
     S.nb.typed.forEach((t, i) => { if (els[i]) t.w = els[i].offsetWidth; });
@@ -506,6 +552,15 @@
   }
 
   // ---------- Math Assistant pane ----------
+  // Off by default: nothing is read or solved while you write. Tap a line with a finger, lasso → Math,
+  // or the toolbar button opens it on that line; while open it follows the line after a pause.
+  function setAssist(on) {
+    S.settings.assist = !!on; saveSettings();
+    $('nb').classList.toggle('noassist', !on); $('tAssist').setAttribute('aria-pressed', !!on);
+    requestAnimationFrame(resize);
+    if (on) { renderPane(); refreshInline(); } else { inlineResults = []; renderTyped(); }
+  }
+  function openAssist() { if (!S.settings.assist) setAssist(true); else renderPane(); }
   let cur = null; // {rec, tokens, parsed, tex, texIds, scope, an}
   function currentLine() {
     if (!S.active) return null;
@@ -806,14 +861,15 @@
   const graph = new Graph($('graph'), $('cvGraph'));
 
   // ---------- toolbar ----------
-  function setTool(t) { S.tool = t; ['Pen', 'Eraser', 'Lasso'].forEach(n => $('t' + n).setAttribute('aria-pressed', t === n.toLowerCase())); if (t !== 'lasso') { clearSel(); requestDraw(); } }
+  function setTool(t) { S.tool = t; ['Pen', 'Eraser', 'Lasso', 'Text'].forEach(n => $('t' + n).setAttribute('aria-pressed', t === n.toLowerCase())); if (t !== 'lasso') { clearSel(); requestDraw(); } }
   $('tPen').addEventListener('click', () => setTool('pen'));
   $('tEraser').addEventListener('click', () => setTool('eraser'));
   $('tLasso').addEventListener('click', () => setTool('lasso'));
+  $('tText').addEventListener('click', () => setTool('text'));
   $('tUndo').addEventListener('click', undo); $('tRedo').addEventListener('click', redo);
   $('tClear').addEventListener('click', () => {
-    if (!S.nb.strokes.length && !S.nb.typed.length) return;
-    commit(); S.nb.strokes = []; S.nb.typed = []; S.nb.ov = { groups: [], noFn: [] }; S.active = null; firstRunInk = false; inlineResults = []; changed(); toast('Page cleared — Undo brings it back');
+    if (!S.nb.strokes.length && !S.nb.typed.length && !S.nb.notes.length) return;
+    commit(); closeNoteEditor(false); S.nb.strokes = []; S.nb.typed = []; S.nb.notes = []; S.nb.ov = { groups: [], noFn: [] }; S.active = null; inlineResults = []; changed(); toast('Page cleared — Undo brings it back');
   });
   $('tPencil').addEventListener('click', () => { S.settings.pencilOnly = !S.settings.pencilOnly; S.settings.pencilAsked = true; saveSettings(); applyPencilMode(); toast(S.settings.pencilOnly ? 'Only Apple Pencil draws; fingers scroll' : 'Fingers draw too; scroll with two fingers'); });
   document.addEventListener('keydown', e => {
@@ -841,7 +897,7 @@
   const FM = window.MI_Formulas;
   const MODES = [{ id: 'alg', name: 'Algebra' }, { id: 'derive', name: 'Derive' }, { id: 'recall', name: 'Recall' }, { id: 'apply', name: 'Apply' }];
   const PRS = Object.assign({ mode: 'alg', subject: '', pick: '', topic: 'linear', level: 1, problem: null, strokes: [], ov: { groups: [], noFn: [] }, rec: null, answered: false, base: null },
-    store.get('practice', {}), { problem: null, task: null, desk: null, strokes: [], rec: null, lines: [], lineCache: new Map() });
+    store.get('practice', {}), { problem: null, task: null, desk: null, strokes: [], notes: [], rec: null, lines: [], lineY: [], lineCache: new Map() });
   if (!MODES.some(m => m.id === PRS.mode)) PRS.mode = 'alg';
   const sci = () => PRS.mode !== 'alg';
   const LINE = 64;   // ruled line spacing on the working pad
@@ -855,7 +911,7 @@
     else { ctx.moveTo(20, h * 0.66); ctx.lineTo(w - 20, h * 0.66); }
     ctx.stroke(); ctx.setLineDash([]);
     for (const s of PRS.strokes) drawStroke(ctx, s, css('--ink'), 0);
-    $('pHint').hidden = PRS.strokes.length > 0;
+    $('pHint').hidden = PRS.strokes.length > 0 || PRS.notes.length > 0;
   }
   attachInk(cvPadLive, {
     live: cvPadLive, tool: () => 'pen', pencilOnly: true,
@@ -889,12 +945,18 @@
     }
     // one recognised line per written line
     const byId = new Map(PRS.strokes.map(s => [s.id, s]));
+    const vocab = new Set(PRS.vocab || []);
     PRS.lines = rowsOf(PRS.strokes).map(r => {
-      let rec = PRS.lineCache.get(r.key);
-      if (!rec) { rec = recognizeStrokes(r.ids.map(id => byId.get(id)), PRS.ov); PRS.lineCache.set(r.key, rec); }
+      const ck = r.key + '#' + vocab.size;
+      let rec = PRS.lineCache.get(ck);
+      if (!rec) { rec = recognizeStrokes(r.ids.map(id => byId.get(id)), PRS.ov, PRS.vocab ? { vocab, labels: LY.labelsOfVars(vocab) } : null); PRS.lineCache.set(ck, rec); }
+      const p = rec && rec.lay.parsed;
+      if (p) (p.clauses || [p]).forEach(c => { if (c.sides && c.sides[0] && c.sides[0].type === 'sym' && c.sides.length === 2 && /let|define|where|set/i.test(c.lead || p.lead || '')) vocab.add(c.sides[0].name); });
       return rec;
     }).filter(Boolean);
+    PRS.lineY = rowsOf(PRS.strokes).map(r => r.y0);
     PRS.rec = PRS.lines[0] || null;
+    renderPadNotes();
     if (!PRS.lines.length) { el.innerHTML = '<span class="empty">—</span>'; return; }
     PRS.lines.forEach((rec, i) => { const d = document.createElement('div'); d.className = 'rline'; d.dataset.i = i; kt(d, rec.lay.texIds, { displayMode: false }); el.appendChild(d); });
   }
@@ -903,14 +965,47 @@
     previewTap(e, () => ln ? PRS.lines[+ln.dataset.i] : PRS.rec, PRS.ov, (erase) => { if (erase) PRS.strokes = PRS.strokes.filter(s => !erase.includes(s.id)); PRS.lineCache.clear(); padChanged(); });
   });
   $('pUndo').addEventListener('click', () => { const s = PRS.strokes.pop(); if (s) (PRS.redo = PRS.redo || []).push(s); padChanged(); });
-  $('pClear').addEventListener('click', () => { PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear(); padChanged(); });
+  $('pClear').addEventListener('click', () => { PRS.strokes = []; PRS.notes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear(); padChanged(); });
+  // text lines on the pad: reasons in words ("since the flow is laminar"), written in cursive or typed
+  function renderPadNotes() {
+    const box = $('pNotes'); if (!box) return;
+    const open = box.querySelector('textarea');
+    box.querySelectorAll('.tnote').forEach(e => e.remove());
+    for (const n of PRS.notes) {
+      if (open && open.dataset.id === n.id) continue;
+      const d = document.createElement('div'); d.className = 'tnote'; d.style.left = n.x + 'px'; d.style.top = n.y + 'px'; d.textContent = n.text;
+      d.addEventListener('click', () => padNoteEdit(n)); box.appendChild(d);
+    }
+  }
+  function padNoteEdit(note) {
+    const box = $('pNotes'); box.querySelectorAll('textarea').forEach(t => t.blur());
+    const rows = rowsOf(PRS.strokes), bottom = Math.max(LINE * 0.35, ...rows.map(r => r.y1), ...PRS.notes.map(n => n.y + 34));
+    const x = note ? note.x : 24, y = note ? note.y : Math.round((Math.floor(bottom / LINE) + 1) * LINE - 34);
+    const ta = document.createElement('textarea'); ta.className = 'noteed'; ta.rows = 1; ta.value = note ? note.text : '';
+    ta.placeholder = 'Write a reason in cursive, or type'; ta.dataset.id = note ? note.id : '';
+    ta.style.left = x + 'px'; ta.style.top = y + 'px'; ta.style.width = Math.max(220, cvPad.clientWidth - x - 120) + 'px';
+    const done = save => {
+      if (!ta.isConnected) return;
+      const text = ta.value.replace(/\s+/g, ' ').trim(); ta.remove();
+      if (save) {
+        if (note) PRS.notes = text ? PRS.notes.map(n => n.id === note.id ? Object.assign({}, n, { text }) : n) : PRS.notes.filter(n => n.id !== note.id);
+        else if (text) PRS.notes = PRS.notes.concat([{ id: 'n' + Date.now().toString(36), x, y, text }]);
+      }
+      renderPadNotes(); $('pHint').hidden = PRS.strokes.length > 0 || PRS.notes.length > 0;
+    };
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+    ta.addEventListener('blur', () => setTimeout(() => done(true), 150));
+    box.appendChild(ta); renderPadNotes(); $('pHint').hidden = true;
+    setTimeout(() => ta.focus(), 0);
+  }
+  $('pText').addEventListener('click', () => padNoteEdit(null));
   function savePr() { store.set('practice', { mode: PRS.mode, subject: PRS.subject, pick: PRS.pick, topic: PRS.topic, level: PRS.level }); }
   const chip = (label, on, fn, title) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', !!on); if (title) b.title = title; b.addEventListener('click', fn); return b; };
   function renderTopics() {
     const m = $('pModes'); m.innerHTML = '';
     MODES.forEach(x => m.appendChild(chip(x.name, PRS.mode === x.id, () => { if (PRS.mode === x.id) return; PRS.mode = x.id; PRS.pick = ''; savePr(); nextProblem(); }, {
       alg: 'Solve and simplify: one answer', derive: 'Prove a result step by step', recall: 'Write a formula from its name', apply: 'Use a formula with numbers' }[x.id])));
-    $('pAlg').hidden = sci(); $('pSci').hidden = !sci();
+    $('pAlg').hidden = sci(); $('pSci').hidden = !sci(); $('pText').hidden = !sci();
     $('pPad').classList.toggle('tall', sci());
     $('pHint').textContent = sci() ? 'Work line by line. Write words like “let”, “since”, “using”, or ∴ ∵ to give your reasons.' : 'Write your answer here. For two answers, separate them with a comma.';
     if (sci()) { renderSci(); return; }
@@ -949,7 +1044,7 @@
   }
   function showProblem(p) {
     renderTopics();
-    PRS.problem = p; PRS.task = null; PRS.answered = false; PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
+    PRS.problem = p; PRS.task = null; PRS.vocab = null; PRS.answered = false; PRS.strokes = []; PRS.notes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
     $('pPrompt').textContent = p ? p.prompt : 'Practice';
     $('pQ').classList.remove('text'); $('pGiven').hidden = true;
     if (p) kt($('pQ'), p.tex);
@@ -974,7 +1069,7 @@
   }
   function showTask(t) {
     renderTopics();
-    PRS.task = t; PRS.problem = null; PRS.answered = false; PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
+    PRS.task = t; PRS.vocab = t ? FM.vocabOf(t) : null; PRS.problem = null; PRS.answered = false; PRS.strokes = []; PRS.notes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
     const q = $('pQ'), gv = $('pGiven'); q.classList.add('text'); q.innerHTML = ''; gv.innerHTML = ''; gv.hidden = !t;
     $('pFb').innerHTML = '';
     if (!t) { $('pPrompt').textContent = 'Practice'; q.textContent = 'Nothing to practise here yet.'; padChanged(); return; }
@@ -1018,7 +1113,9 @@
     $('sBars').innerHTML = Object.keys(S.stats.topics).length ? Object.entries(S.stats.topics).map(([k, t]) => '<div class="b"><span>' + esc(names[k] || k) + '</span><span class="t"><i style="width:' + Math.round(100 * t.ok / Math.max(1, t.n)) + '%"></i></span><em>' + t.ok + '/' + t.n + '</em></div>').join('') : '<span class="note">Your results by topic show up here.</span>';
   }
   function parsedLines() {
-    return PRS.lines.map(rec => { try { return LY.parseLine(rec.lay.tokens); } catch (e) { return { error: e.message || String(e) }; } });
+    const items = PRS.lines.map((rec, i) => ({ y: PRS.lineY[i] || 0, p: (() => { try { return LY.parseLine(rec.lay.tokens); } catch (e) { return { error: e.message || String(e) }; } })() }))
+      .concat(PRS.notes.map(n => ({ y: n.y, p: { sides: [], lead: n.text } })));
+    return items.sort((a, b) => a.y - b.y).map(it => it.p);
   }
   function gradeTask() {
     const t = PRS.task, lines = parsedLines();
@@ -1061,7 +1158,7 @@
     const fb = $('pFb'); fb.innerHTML = '';
     if (sci()) {
       const t = PRS.task; if (!t) return;
-      if (!PRS.lines.length) { fb.innerHTML = '<div class="fb no">Write your working on the pad first.</div>'; return; }
+      if (!PRS.lines.length && !PRS.notes.length) { fb.innerHTML = '<div class="fb no">Write your working on the pad first.</div>'; return; }
       let g; try { g = gradeTask(); } catch (e) { console.error(e); fb.innerHTML = '<div class="fb no">Couldn’t grade that: ' + esc(e.message || e) + '</div>'; return; }
       fb.appendChild(renderReport(g));
       if (!PRS.answered) record(g.score >= 70, taskTopic(t));
@@ -1274,7 +1371,7 @@
   function closeSheet() { $('sheet').hidden = true; }
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet') || e.target.closest('[data-close]')) closeSheet(); });
   $('tSettings').addEventListener('click', () => {
-    const letters = R.labels().filter(l => /^[a-zθπ]$/.test(l) && l !== 'o' || (S.settings.greek && isGreekOpt(l)));
+    const letters = R.labels().filter(l => /^[a-zA-Zθπ]$/.test(l) && l !== 'o' && l !== 'O' || (S.settings.greek && isGreekOpt(l)));
     openSheet('<h2>Settings</h2>' +
       '<label class="tg"><span>Only draw with Apple Pencil<br><small class="note">Fingers scroll and tap; your palm never leaves marks.</small></span><input type="checkbox" id="sPen"' + (S.settings.pencilOnly ? ' checked' : '') + '></label>' +
       '<label class="tg"><span>Scribble over ink to erase it</span><input type="checkbox" id="sScr"' + (S.settings.scratch ? ' checked' : '') + '></label>' +
@@ -1318,7 +1415,7 @@
       const tex = out.latex || LY.toTex(tokens, false);
       eng.cache.set(key, Object.assign({}, base, { lay: { tokens, tex, texIds: tex, parsed, error, source: out.source || S.settings.engine } }));
       if (eng.cache.size > 400) eng.cache.delete(eng.cache.keys().next().value);
-      rowCache.clear(); renderPane(); refreshInline();
+      rowCache.clear(); if (S.settings.assist) { renderPane(); refreshInline(); }
       if (PRS.strokes.length && PRS.strokes.some(s => ids.has(s.id))) { PRS.lineCache.clear(); padChanged(); }
     }).catch(() => { /* keep template result */ }).finally(() => eng.inflight.delete(key));
     return base;
@@ -1364,38 +1461,6 @@
     recognize: strokes => { const call = 'r' + (apiCalls++).toString(36) + 'n'; const r = origRecognize(strokes.map((pts, i) => ({ id: call + i, pts })), null); return r && { latex: r.lay.tex, text: PR.tokensToText(r.lay.tokens).trim() }; }
   };
 
-  // ---------- first-run sample ink ----------
-  function sampleInk() {
-    const out = []; let jit = 7;
-    const rnd = () => { jit = (jit * 9301 + 49297) % 233280; return jit / 233280; };
-    const put = (label, x, y, h, variant) => {
-      const v = GL.G[label][variant || 0];
-      let maxX = 0; v.forEach(s => s.forEach(p => { maxX = Math.max(maxX, p[0]); }));
-      v.forEach(s => out.push({ id: newId(), pts: s.map((p, i) => [r1(x + (p[0] + 0.06 * (1 - p[1])) * h + (rnd() - 0.5) * 0.8), r1(y + p[1] * h + (rnd() - 0.5) * 0.8), 0.55, i * 8]) }));
-      return maxX * h;
-    };
-    const line = (x0, y0, x1, y1) => { const pts = []; for (let i = 0; i <= 14; i++) pts.push([r1(x0 + (x1 - x0) * i / 14), r1(y0 + (y1 - y0) * i / 14 + (rnd() - 0.5)), 0.55, i * 8]); out.push({ id: newId(), pts }); };
-    const H = 46, X0 = Math.max(40, Math.min(90, W * 0.08));
-    // line 1: x^2 - 5x + 6 = 0
-    let x = X0, base = 150;
-    x += put('x', x, base - 0.68 * H, 0.68 * H) + 4;
-    x += put('2', x, base - 1.32 * H, 0.6 * H) + 12;
-    line(x, base - 0.4 * H, x + 0.5 * H, base - 0.4 * H); x += 0.5 * H + 12;
-    x += put('5', x, base - H, H) + 6;
-    x += put('x', x, base - 0.68 * H, 0.68 * H) + 12;
-    x += put('+', x, base - 0.7 * H, 0.6 * H) + 12;
-    x += put('6', x, base - H, H) + 14;
-    line(x, base - 0.53 * H, x + 0.6 * H, base - 0.53 * H); line(x, base - 0.27 * H, x + 0.6 * H, base - 0.27 * H); x += 0.6 * H + 14;
-    put('0', x, base - H, H);
-    // line 2: 1/2 + 3/4 =
-    x = X0; base = 330; const ax = base - 0.4 * H;
-    put('1', x + 14, ax - 0.28 * H - H, H, 1); line(x, ax, x + 0.85 * H, ax); put('2', x + 10, ax + 0.28 * H, H); x += 0.85 * H + 16;
-    x += put('+', x, base - 0.7 * H, 0.6 * H) + 16;
-    put('3', x + 10, ax - 0.28 * H - H, H); line(x, ax, x + 0.85 * H, ax); put('4', x + 8, ax + 0.28 * H, H); x += 0.85 * H + 18;
-    line(x, base - 0.53 * H, x + 0.6 * H, base - 0.53 * H); line(x, base - 0.27 * H, x + 0.6 * H, base - 0.27 * H);
-    return out;
-  }
-
   // ---------- boot ----------
   window.addEventListener('resize', resize);
   new ResizeObserver(resize).observe(stick);
@@ -1405,13 +1470,11 @@
   if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
   new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   applyPencilMode(); updUndo(); renderStats();
+  $('nb').classList.toggle('noassist', !S.settings.assist); $('tAssist').setAttribute('aria-pressed', !!S.settings.assist);
+  $('tAssist').addEventListener('click', () => setAssist(!S.settings.assist));
+  $('paneClose').addEventListener('click', () => setAssist(false));
   resize();
-  if (firstRun) {
-    S.nb.strokes = sampleInk(); firstRunInk = true;
-    $('hint').innerHTML = '<b>Sample ink, so you can see it work.</b> Tap the second line with a finger (or write below), scribble over either line to erase it, or clear the page with the bin.';
-    $('hint').style.top = Math.round(Math.max.apply(null, S.nb.strokes.map(s => bb(s).y1)) + 40) + 'px';
-    $('hint').hidden = false;
-  }
+
   computeRows();
   if (rows.length) { const r = rows[0]; S.active = { kind: 'row', key: r.key, ids: r.ids.slice() }; }
   changed();
