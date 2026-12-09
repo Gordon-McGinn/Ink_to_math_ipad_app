@@ -17,20 +17,55 @@ Handwriting-to-math for iPad. You write with Apple Pencil, it typesets what you 
 | — | Simplify, expand, factor, derivative (rule names), integral (indefinite and definite) |
 | — | Scribble over ink to erase it; Pencil-only mode (fingers scroll); undo/redo; everything saved on the device |
 
+## Part of McGinn's Desk
+
+Math Ink is the handwriting front end for **McGinn's Desk**, the homework helper. Students write on an iPad, lasso a formula, and get help working through it, with practice that grades their work. The code is not merged with the Desk yet, but it already uses the Desk's look, from `app/styles/desk-tokens.css`. The folders below are split along the lines the merge will follow.
+
 ## Files
 
 ```
-index.html        layout and styles; loads KaTeX, math.js 15.2.0 and nerdamer 2.1.0 from cdn.jsdelivr.net
-js/glyphs.js      built-in symbol shapes (strokes in a box), vertical metrics, priors
-js/recognizer.js  $P point-cloud matcher, stroke grouping, dot / line / root rules
-js/layout.js      2-D structure (fractions, roots, integrals, powers, subscripts) -> tokens -> LaTeX + AST; text parser
-js/solver.js      Math Assistant actions and step generation
-js/practice.js    problem generators and answer checking (equivalent forms accepted)
-js/app.js         ink capture, notebook rows, pane, graph, practice and train screens, model hook
-test/             node tests (synthetic handwriting) and Playwright browser checks
+app/                          everything the browser loads (serve this folder)
+  index.html                  markup only; loads KaTeX, math.js 15.2.0, nerdamer 2.1.0 from cdn.jsdelivr.net
+  assets/                     McGinn's Desk mark and touch icon
+  styles/
+    desk-tokens.css           McGinn's Desk colours and fonts (shared; keep in step with the Desk's index.css)
+    math-ink.css              Math Ink components, by screen
+  js/recognition/             ink -> what was written
+    glyphs.js                 built-in symbol shapes, vertical metrics, priors
+    recognizer.js             $P point-cloud matcher, stroke grouping, dot / line / root rules
+    latex-to-text.js          model LaTeX -> solver text (pure, node-tested)
+    texo-engine.js            Texo engine: draws the ink as an image, queues requests, registers with MathInk
+    texo-worker.js            Texo model in a Web Worker (Transformers.js, alephpi/FormulaNet)
+  js/math/                    what was written -> answers (no DOM; reusable on the Desk's server)
+    layout.js                 2-D structure -> tokens -> LaTeX + AST; text parser
+    solver.js                 Math Assistant actions and step generation
+    practice.js               problem generators and answer checking
+    formulas.js               known-formula library (name, subject, symbols, usage) and "=" step checking
+  js/ui/
+    app.js                    ink capture, notebook rows, pane, graph, practice and train screens, model hook
+test/                         node tests (synthetic handwriting) and Playwright browser checks
 ```
 
-Run it locally with `python3 -m http.server` in the folder, then open `http://localhost:8000`. It has to be served, not opened as a file, because it loads the `js/` files.
+**Merging later:** `js/math/` and `js/recognition/latex-to-text.js` are plain UMD modules with no DOM, so they can move into the Desk's `shared/` folder as they are. `js/recognition/` becomes a client module. `js/ui/app.js` is the only part that would be rewritten as React components. The Desk's `shared/mathNotation.ts` is where the two notation layers meet.
+
+Run it locally by serving the `app` folder, for example with `npx http-server app -p 8765` or `cd app; python -m http.server 8765`, then open `http://localhost:8765`. It has to be served, not opened as a file, because it loads the `js/` files and the Texo worker.
+
+## Notation beyond algebra
+
+- **Greek letters.** The templates know α β γ δ ε ζ η θ λ μ ξ π ρ σ τ φ χ ψ ω and Γ Δ Θ Λ Ξ Π Σ Φ Ψ Ω. Greek letters that look like Latin ones (ι κ ν ο υ, Α Β Ε …) are left out. Greek reading is **off by default** so it doesn't steal x, a, p or 0. Turn it on in Settings, or pick a Greek set in Train → Quick calibration. θ and π are always on. Texo reads every Greek letter regardless.
+- **Variables:** Greek by name (`\mu`, `\Delta`), accents (`\bar(v)` → v̄; also hat, dot, vec, tilde), Δ before a letter is one quantity (Δp), and named quantities go in quotes (`"Re"`). Also factorials (`k!`), sums (`\sum_(k=0)^(n)`, `\infty`) and `...` for the rest of a series.
+- **Known formulas:** when a line states a formula from `formulas.js` (Hagen–Poiseuille, Darcy–Weisbach, Reynolds number, Newton's second law, matrix exponential and so on), the Math Assistant shows its name, subject, what each symbol means, and when to use it. It is matched numerically, so rearranged forms such as a = F/m count. Entries use the same fields as McGinn's Desk's equation library.
+- **Check each step:** a line like `A = B = C` is checked one "=" at a time by putting random values into every variable. If a step needs a known definition, the check says so: for example, the step to 64/Re works once Re = ρv̄D/μ is used. Infinite series and "…" can't be checked with numbers, and the assistant says so.
+
+## Texo recognition (optional engine)
+
+Settings → Recognizer → **Texo model** switches line reading to [Texo](https://github.com/alephpi/Texo), a 20M-parameter formula-recognition model (Hugging Face repo `alephpi/FormulaNet`). It runs on the device in a Web Worker with [Transformers.js](https://github.com/huggingface/transformers.js) 3.7.5.
+
+- **First use** downloads about 80 MB from huggingface.co. The browser then caches the files, so Texo works offline afterwards. A status chip in the Math Assistant shows download progress and timing.
+- **How it plugs in:** through `MathInk.registerLineRecognizer`. The template reading still shows instantly while Texo works, and stays if Texo fails or is offline. While you write, only the newest line is queued. A symbol you fixed by hand keeps the template reading for that ink.
+- **What it changes:** Texo reads the whole line as an image, so it copes with messier writing and much more notation (Greek letters, ≤, sums, limits, matrices) than the templates. Display uses Texo's LaTeX. `latex-to-text.js` converts it for the solver; when it uses notation the solver can't compute yet, the pane says which piece.
+- **Speed:** a few seconds a line in desktop Chrome on WASM; expect it to be slower on an iPad. WebGPU is not used yet.
+- **Licence:** Texo's code and weights are **AGPL-3.0**. Math Ink only downloads and runs the published model, and keeps it isolated behind the engine hook. If McGinn's Desk is ever offered to others as a service with Texo turned on, AGPL may require publishing the app's source. Check that before launch, or swap in a differently licensed model through the same hook.
 
 ## Pipeline
 
@@ -82,6 +117,10 @@ node test/t_symbols.js     # isolated symbols, synthetic handwriting  (≈97% to
 node test/t_expr.js        # 28 expressions × 3 writers; AMT=1.3 SEED=900 for heavier distortion
 node test/t_solver.js      # solver outputs
 node test/t_practice.js    # generators + checking
+node test/t_latex.js       # model LaTeX -> solver text
+node test/t_formulas.js    # known formulas, step checking, Greek/bar/Re round trip
+node test/t_fn.js          # sin/cos/tan/ln/log found in synthetic handwriting (AMT=1.5 for messier)
+node test/texo_cases.js    # writes synthetic ink (AMT=1.6 for messy) to test/out/ for a Texo vs templates check
 python3 test/flow.py       # headless Chrome walk-through (needs Playwright)
 ```
 

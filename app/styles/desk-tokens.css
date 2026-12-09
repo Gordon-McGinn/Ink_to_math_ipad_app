@@ -1,0 +1,42 @@
+/* McGinn's Desk design tokens — shared look for Math Ink and McGinn's Desk.
+ *
+ * Source of truth: mcginns-desk client/src/index.css (:root). Keep the two in step;
+ * when the apps merge, this file is replaced by the Desk's own tokens.
+ *
+ * Rules from the Desk brief: white paper, black ink as the main colour,
+ * blue for separation and organisation, red only for important emphasis.
+ * Type: IBM Plex Sans (UI), Newsreader (headings), IBM Plex Mono (code).
+ */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap");
+
+:root {
+  color-scheme: light dark;
+
+  /* --- Desk palette (light = the Desk; dark = the same desk after hours) --- */
+  --paper:        light-dark(#fffefa, #13171c);
+  --paper-bright: light-dark(#ffffff, #191e24);
+  --ink:          light-dark(#181a1d, #e9ebee);
+  --ink-soft:     light-dark(#565b61, #b4bac1);
+  --ink-muted:    light-dark(#81858a, #8a9199);
+  --blue:         light-dark(#28558c, #8fb4e0);
+  --blue-mid:     light-dark(#4673a2, #6f97c6);
+  --blue-pale:    light-dark(#d8e4f0, #223247);
+  --blue-faint:   light-dark(rgba(40, 85, 140, 0.11), rgba(143, 180, 224, 0.14));
+  --red:          light-dark(#bd3434, #ff8a80);
+  --red-faint:    light-dark(rgba(189, 52, 52, 0.1), rgba(255, 138, 128, 0.14));
+  --line:         light-dark(#e0e4e7, #2a3139);
+  --line-blue:    light-dark(rgba(40, 85, 140, 0.22), rgba(143, 180, 224, 0.24));
+  --muted-bg:     light-dark(#f5f5f1, #1c2128);
+  --hover-bg:     light-dark(#f2f6f8, #1d242c);
+  --ok:           light-dark(#2f6b45, #84d3a0);
+  --radius: 12px;
+  --radius-sm: 5px;
+  --shadow-note: 0 8px 22px rgba(34, 43, 53, 0.06);
+  --shadow-pop: 0 14px 40px rgba(24, 26, 29, 0.16);
+
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }

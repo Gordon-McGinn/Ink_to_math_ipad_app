@@ -1,13 +1,12 @@
 {
-  "name": "mathpad",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "math-ink",
+  "version": "1.1.0",
+  "description": "Handwriting-to-math for iPad; the ink front end of McGinn's Desk",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "npx --yes http-server app -p 8765 -c-1",
+    "test": "node test/t_symbols.js && node test/t_expr.js && node test/t_solver.js && node test/t_practice.js && node test/t_latex.js && node test/t_formulas.js && node test/t_fn.js"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "katex": "^0.19.1",
