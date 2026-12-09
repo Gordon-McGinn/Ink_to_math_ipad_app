@@ -112,6 +112,46 @@
   // small round o: only used to spell cos / log (a lone o is read as 0, see layout.js)
   G['o'] = [[A(0.5, 0.5, 0.5, 0.5, -90, -450)], [A(0.5, 0.5, 0.5, 0.5, -60, -410)]];
 
+  // ---- more lowercase: l, j, q (i and j get their dot in recognizer.js)
+  G['l'] = [[J(Q([0.15, 0.85], [0.9, 0.3], [0.6, 0.05]), Q([0.6, 0.05], [0.3, 0], [0.4, 0.5]), Q([0.4, 0.5], [0.45, 1.02], [0.85, 0.92]))],
+    [J(L([0.4, 0], [0.4, 0.88]), Q([0.4, 0.88], [0.45, 1.02], [0.8, 0.95]))]];
+  G['j'] = [[J(L([0.7, 0], [0.7, 0.8]), Q([0.7, 0.8], [0.65, 1.02], [0.15, 0.85]))]];
+  G['q'] = [[J(A(0.45, 0.28, 0.35, 0.27, -15, -375), L([0.8, 0.2], [0.8, 1]), L([0.8, 1], [1, 0.85]))], [A(0.42, 0.28, 0.35, 0.27, -15, -375), L([0.8, 0.02], [0.8, 1])]];
+
+  // ---- capitals with their own shape. C S U V W X Z P Y K look like their lowercase letter:
+  // layout.js reads those as capitals when they are written as tall as a digit.
+  G['A'] = [[L([0, 1], [0.5, 0], [1, 1]), L([0.22, 0.6], [0.78, 0.6])], [L([0, 1], [0.5, 0]), L([0.5, 0], [1, 1]), L([0.22, 0.6], [0.78, 0.6])]];
+  G['B'] = [[L([0.12, 0], [0.12, 1]), J(L([0.12, 0], [0.5, 0]), A(0.5, 0.24, 0.3, 0.24, -90, 90), L([0.5, 0.48], [0.12, 0.48], [0.55, 0.48]), A(0.55, 0.74, 0.35, 0.26, -90, 90), L([0.55, 1], [0.12, 1]))],
+    [J(L([0.12, 1], [0.12, 0], [0.5, 0]), A(0.5, 0.24, 0.3, 0.24, -90, 90), L([0.5, 0.48], [0.12, 0.48], [0.55, 0.48]), A(0.55, 0.74, 0.35, 0.26, -90, 90), L([0.55, 1], [0.12, 1]))]];
+  G['D'] = [[L([0.1, 0], [0.1, 1]), J(L([0.1, 0], [0.4, 0]), A(0.4, 0.5, 0.5, 0.5, -90, 90), L([0.4, 1], [0.1, 1]))],
+    [J(L([0.1, 1], [0.1, 0], [0.4, 0]), A(0.4, 0.5, 0.5, 0.5, -90, 90), L([0.4, 1], [0.1, 1]))]];
+  G['E'] = [[L([0.9, 0], [0.1, 0], [0.1, 1], [0.9, 1]), L([0.1, 0.5], [0.7, 0.5])], [L([0.1, 0], [0.1, 1]), L([0.1, 0], [0.9, 0]), L([0.1, 0.5], [0.7, 0.5]), L([0.1, 1], [0.9, 1])]];
+  G['F'] = [[L([0.9, 0], [0.1, 0], [0.1, 1]), L([0.1, 0.48], [0.7, 0.48])], [L([0.1, 0], [0.1, 1]), L([0.1, 0], [0.9, 0]), L([0.1, 0.48], [0.7, 0.48])]];
+  G['G'] = [[J(A(0.52, 0.5, 0.46, 0.5, -30, -360), L([0.98, 0.5], [0.98, 0.95]), L([0.98, 0.55], [0.6, 0.55]))], [A(0.52, 0.5, 0.46, 0.5, -30, -360), L([0.6, 0.55], [0.98, 0.55], [0.98, 0.95])]];
+  G['H'] = [[L([0.1, 0], [0.1, 1]), L([0.9, 0], [0.9, 1]), L([0.1, 0.5], [0.9, 0.5])], [L([0.1, 0], [0.1, 1]), L([0.1, 0.5], [0.9, 0.5]), L([0.9, 0], [0.9, 1])]];
+  G['J'] = [[J(L([0.75, 0], [0.75, 0.75]), A(0.45, 0.75, 0.3, 0.25, 0, 180))], [L([0.35, 0], [1, 0]), J(L([0.75, 0], [0.75, 0.75]), A(0.45, 0.75, 0.3, 0.25, 0, 180))]];
+  G['L'] = [[L([0.1, 0], [0.1, 1], [0.85, 1])], [L([0.1, 0], [0.1, 1]), L([0.1, 1], [0.85, 1])]];
+  G['M'] = [scaleX([L([0, 1], [0.08, 0], [0.5, 0.65], [0.92, 0], [1, 1])], 1.1), scaleX([L([0.05, 1], [0.05, 0], [0.5, 0.65], [0.95, 0], [0.95, 1])], 1.1)];
+  G['N'] = [[L([0.1, 1], [0.1, 0], [0.9, 1], [0.9, 0])], [L([0.1, 1], [0.1, 0]), L([0.1, 0], [0.9, 1], [0.9, 0])]];
+  G['Q'] = [[A(0.5, 0.48, 0.45, 0.48, -90, -450), L([0.55, 0.7], [0.95, 1.05])]];
+  G['R'] = [[L([0.12, 0], [0.12, 1]), J(L([0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.32, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5], [0.4, 0.5], [0.9, 1]))],
+    [J(L([0.12, 1], [0.12, 0], [0.5, 0]), A(0.5, 0.25, 0.32, 0.25, -90, 90), L([0.5, 0.5], [0.12, 0.5], [0.4, 0.5], [0.9, 1]))]];
+  G['T'] = [[L([0, 0], [1, 0]), L([0.5, 0], [0.5, 1])], [J(L([0, 0], [1, 0])), L([0.5, 0.02], [0.52, 1])]];
+
+  // ---- relations, arrows, calculus and vector symbols
+  G['<'] = [[L([0.95, 0], [0.05, 0.5], [0.95, 1])]];
+  G['>'] = [[L([0.05, 0], [0.95, 0.5], [0.05, 1])]];
+  G['≤'] = [[L([0.95, 0], [0.05, 0.38], [0.95, 0.76]), L([0.05, 1], [0.95, 1])]];
+  G['≥'] = [[L([0.05, 0], [0.95, 0.38], [0.05, 0.76]), L([0.05, 1], [0.95, 1])]];
+  G['≠'] = [[L([0, 0.3], [1, 0.3]), L([0, 0.7], [1, 0.7]), L([0.75, 0], [0.25, 1])], [L([0.75, 0], [0.25, 1]), L([0, 0.3], [1, 0.3]), L([0, 0.7], [1, 0.7])]];
+  const wave = y => J(Q([0, y + 0.12], [0.12, y - 0.18], [0.35, y]), Q([0.35, y], [0.65, y + 0.2], [1, y - 0.1]));
+  G['≈'] = [[wave(0.25), wave(0.75)]];
+  G['→'] = [scaleX([L([0, 0.5], [1, 0.5]), L([0.72, 0.1], [1, 0.5], [0.72, 0.9])], 2), scaleX([J(L([0, 0.5], [1, 0.5], [0.72, 0.1])), L([1, 0.5], [0.72, 0.9])], 2),
+    scaleX([J(L([0, 0.5], [1, 0.5]), L([1, 0.5], [0.72, 0.1])), L([0.72, 0.9], [1, 0.5])], 2)];
+  G['⇒'] = [scaleX([L([0, 0.3], [0.85, 0.3]), L([0, 0.7], [0.85, 0.7]), L([0.62, 0], [1, 0.5], [0.62, 1])], 2)];
+  G['∂'] = [[J(Q([0.12, 0.15], [0.5, -0.12], [0.78, 0.3]), Q([0.78, 0.3], [0.95, 0.95], [0.45, 0.98]), A(0.45, 0.7, 0.33, 0.28, 90, 440))]];
+  G['∇'] = [[L([0, 0], [1, 0], [0.5, 1], [0, 0])], [L([0, 0], [1, 0]), L([0, 0], [0.5, 1]), L([1, 0], [0.5, 1])], [L([0, 0], [0.5, 1], [1, 0], [0, 0])]];
+
   // ---- Greek. Letters that look like Latin ones (ι κ ν ο υ, Α Β Ε Ζ Η Ι Κ Μ Ν Ο Ρ Τ Υ Χ) are left out:
   // they would only steal readings from the Latin letters. Your own samples (Train) refine all of these.
   G['α'] = [[J(Q([0.95, 0.05], [0.75, 0.95], [0.35, 0.95]), A(0.35, 0.5, 0.3, 0.45, 90, 270), Q([0.35, 0.05], [0.75, 0.05], [0.98, 0.98]))]];
@@ -150,9 +190,14 @@
   const GREEK_EXTRA = ['iota', 'kappa', 'nu', 'omicron', 'upsilon', 'varepsilon', 'vartheta', 'varphi', 'varrho', 'varsigma', 'Upsilon']; // readable by Texo, not drawn by templates
   const GREEK_LOWER = 'αβγδεζηθλμξπρστφχψω'.split(''), GREEK_UPPER = 'ΓΔΘΛΞΠΣΦΨΩ'.split('');
   // Symbol sets for Train → Quick calibration
+  // Symbols always read, even with Greek letters turned off
+  const ALWAYS = ['θ', 'π', 'Δ', 'Σ'];
+  const CAPS = 'ABDEFGHJLMNQRT'.split('');
   const SETS = [
     { id: 'basics', label: 'Digits & operators', symbols: '0123456789+()√∫'.split('') },
-    { id: 'letters', label: 'Common letters', symbols: 'xyzabcdektnso'.split('') },
+    { id: 'letters', label: 'Common letters', symbols: 'xyzabcdektnsolijq'.split('') },
+    { id: 'capitals', label: 'Capital letters', symbols: CAPS },
+    { id: 'notation', label: 'Relations, arrows, ∂, ∇', symbols: ['<', '>', '≤', '≥', '≠', '≈', '→', '⇒', '∂', '∇'] },
     { id: 'greekLower', label: 'Greek lowercase', symbols: GREEK_LOWER },
     { id: 'greekUpper', label: 'Greek capitals', symbols: GREEK_UPPER }
   ];
@@ -172,7 +217,15 @@
   META['π'].kind = 'const';
   'γημρφχ'.split('').forEach(c => META[c] = { cls: 'desc', kind: 'letter' });
   'βδζθλξψ'.split('').concat(GREEK_UPPER).forEach(c => META[c] = { cls: 'full', kind: 'letter' });
-  ['+', '-', '=', '×', '·', '÷', '/'].forEach(c => META[c] = { cls: 'op', kind: 'op' });
+  'lq'.split('').forEach(c => META[c] = { cls: c === 'l' ? 'full' : 'desc', kind: 'letter' });
+  META['j'] = { cls: 'desc', kind: 'letter' };
+  CAPS.concat('CSUVWXZPYKO'.split('')).forEach(c => META[c] = { cls: 'full', kind: 'letter' });
+  META['∂'] = { cls: 'full', kind: 'letter' };
+  META['∇'] = { cls: 'full', kind: 'letter' };
+  ['+', '-', '=', '×', '·', '÷', '/', '<', '>', '≤', '≥', '≠', '≈', '→', '⇒'].forEach(c => META[c] = { cls: 'op', kind: 'op' });
+  META['!'] = { cls: 'full', kind: 'op' };
+  META['✎'] = { cls: 'x', kind: 'text' };
+  META['∴'] = { cls: 'x', kind: 'logic' }; META['∵'] = { cls: 'x', kind: 'logic' }; META['…'] = { cls: 'dot', kind: 'dots' };
   META['/'] = { cls: 'full', kind: 'op' };
   META['('] = { cls: 'tall', kind: 'open' };
   META[')'] = { cls: 'tall', kind: 'close' };
@@ -192,8 +245,11 @@
   GREEK_LOWER.concat(GREEK_UPPER).forEach(k => { if (k !== 'θ' && k !== 'π') PRIOR[k] = 0.3; });
   // Greek letters that look like Latin letters or digits must win clearly (your samples override this)
   Object.assign(PRIOR, { 'χ': 0.6, 'Φ': 0.55, 'φ': 0.5, 'Θ': 0.45, 'σ': 0.45, 'α': 0.4, 'ρ': 0.4, 'ω': 0.4, 'Σ': 0.4, 'Γ': 0.4, 'δ': 0.35, 'β': 0.35 });
+  // capitals and notation that resemble digits or common letters must win clearly
+  Object.assign(PRIOR, { l: 0.35, j: 0.4, q: 0.45, A: 0.3, B: 0.5, D: 0.4, E: 0.3, F: 0.3, G: 0.5, H: 0.3, J: 0.5, L: 0.3, M: 0.3, N: 0.35, Q: 0.55, R: 0.35, T: 0.35,
+    '<': 0.35, '>': 0.35, '≤': 0.3, '≥': 0.3, '≠': 0.2, '≈': 0.3, '→': 0.25, '⇒': 0.3, '∂': 0.4, '∇': 0.4 });
 
-  const api = { G, META, PRIOR, GREEK, GREEK_EXTRA, GREEK_LOWER, GREEK_UPPER, SETS, helpers: { L, A, Q, J } };
+  const api = { G, META, PRIOR, GREEK, GREEK_EXTRA, GREEK_LOWER, GREEK_UPPER, ALWAYS, CAPS, SETS, helpers: { L, A, Q, J } };
   root.MI_Glyphs = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

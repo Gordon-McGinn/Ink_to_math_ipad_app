@@ -11,7 +11,16 @@ const ok = [
   ['\\int _ { 0 } ^ { 1 } x ^ { 2 } d x', 'int_(0)^(1)x^(2)dx'],
   ['\\int_{0}^{\\pi} \\sin x \\, \\mathrm{d} x', 'int_(0)^(pi)sinxd x'],
   ['\\frac { d } { d x } x ^ { 3 }', 'd/dxx^(3)'],
-  ['2 \\cdot 3 \\times 4 \\div 6', '2*3*4/6'],
+  ['2 \\cdot 3 \\times 4 \\div 6', '2*3\\times 4/6'],
+  // notation for proofs, vectors and calculus
+  ['x \\leq 3', 'x <= 3'],
+  ['\\frac { d y } { d x } = 2 x', 'frac(dy,dx)=2x'],
+  ['\\frac { \\partial T } { \\partial t } = \\alpha \\frac { \\partial ^ { 2 } T } { \\partial x ^ { 2 } }', 'frac(\\partial T,\\partial t)=\\alpha frac(\\partial^(2)T,\\partial x^(2))'],
+  ['\\vec { M } = \\vec { r } \\times \\vec { F }', '\\vec(M)=\\vec(r)\\times \\vec(F)'],
+  ['\\mathbf { F } = m \\mathbf { a }', '\\vec(F)=m\\vec(a)'],
+  ['\\therefore \\eta = 1 - \\frac { T _ { L } } { T _ { H } }', '\\therefore \\eta=1-frac(T_(L),T_(H))'],
+  ['\\text { let } x = 2', '\\text(let) x=2'],
+  ['\\nabla \\cdot \\vec { v } = 0', '\\nabla*\\vec(v)=0'],
   ['\\left( x + 1 \\right) ^ { 2 }', '(x+1)^(2)'],
   ['\\left[ x + 1 \\right]', '(x+1)'],
   ['y = \\ln ( x ) + e ^ { - x }', 'y=ln(x)+e^(-x)'],
@@ -28,7 +37,7 @@ const ok = [
   ['\\Delta p = 3 2 \\bigg ( \\frac { L } { D } \\bigg ) \\frac { \\mu \\bar { v } } { D } = 6 4 \\bigg ( \\frac { L } { D } \\bigg ) \\bigg ( \\frac { \\mu } { \\rho \\bar { v } D } \\bigg ) \\frac { \\rho \\bar { v } ^ { 2 } } { 2 } = \\frac { 6 4 } { \\mathrm { R e } } \\bigg ( \\frac { L } { D } \\bigg ) \\frac { \\rho \\bar { v } ^ { 2 } } { 2 }',
     '\\Delta p=32(frac(L,D))frac(\\mu \\bar(v),D)=64(frac(L,D))(frac(\\mu,\\rho \\bar(v)D))frac(\\rho \\bar(v)^(2),2)=frac(64,"Re")(frac(L,D))frac(\\rho \\bar(v)^(2),2)'],
 ];
-const unsupported = ['x \\leq 3', '| x | = 2', '\\frac { d y } { d x } = 2 x', '\\begin{matrix} 1 \\end{matrix}', '\\lim _ { x \\to 0 } x', 'x \\pm 1'];
+const unsupported = ['| x | = 2', '\\begin{matrix} 1 \\end{matrix}', '\\lim _ { x \\to 0 } x', 'x \\pm 1'];
 
 let pass = 0, fail = 0;
 for (const [tex, want] of ok) {

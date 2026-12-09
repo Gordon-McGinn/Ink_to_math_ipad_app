@@ -91,7 +91,7 @@
 <!-- ===== Practice: problem, answer pad, progress ===== -->
 <section class="view" id="pr" hidden aria-label="Practice">
   <div class="prmain">
-    <div class="problem"><p class="lbl" id="pPrompt">Practice</p><div class="q" id="pQ"></div></div>
+    <div class="problem"><p class="lbl" id="pPrompt">Practice</p><div class="q" id="pQ"></div><div class="given" id="pGiven" hidden></div></div>
     <div class="pad" id="pPad"><canvas id="cvPad"></canvas><canvas id="cvPadLive"></canvas><div class="padhint" id="pHint">Write your answer here. For two answers, separate them with a comma.</div>
       <div class="padtools"><button class="btn" id="pUndo">Undo</button><button class="btn" id="pClear">Clear</button></div></div>
     <div class="readback"><span class="lbl" style="margin:0">Reads as</span><div id="pRead"><span class="empty">—</span></div></div>
@@ -99,8 +99,11 @@
     <div id="pFb"></div>
   </div>
   <aside class="prside">
-    <div><p class="lbl">Topic</p><div class="row" id="pTopics"></div></div>
-    <div><p class="lbl">Level</p><div class="row" id="pLevels"></div></div>
+    <div><p class="lbl">Practice</p><div class="row" id="pModes"></div></div>
+    <div id="pAlg"><p class="lbl">Topic</p><div class="row" id="pTopics"></div>
+      <p class="lbl" style="margin-top:12px">Level</p><div class="row" id="pLevels"></div></div>
+    <div id="pSci" hidden><p class="lbl">Subject</p><div class="row" id="pSubjects"></div>
+      <p class="lbl" style="margin-top:12px" id="pPickLbl">Problem</p><select id="pPick" class="pick-select"></select></div>
     <div class="stat"><div><b id="sStreak">0</b><span>in a row</span></div><div><b id="sAcc">–</b><span>correct overall</span></div></div>
     <div><p class="lbl">By topic</p><div class="bars" id="sBars"></div></div>
   </aside>
@@ -142,6 +145,7 @@
 <script src="js/math/layout.js"></script>
 <script src="js/math/solver.js"></script>
 <script src="js/math/practice.js"></script>
+<script src="js/math/library.js"></script>
 <script src="js/math/formulas.js"></script>
 <!-- UI: notebook, assistant, practice, train screens -->
 <script src="js/ui/app.js"></script>

@@ -12,10 +12,11 @@ Handwriting-to-math for iPad. You write with Apple Pencil, it typesets what you 
 | Edit the equation | **Type a fix** (plain-text editor) |
 | Solve with steps | Evaluate (order-of-operations steps), solve linear/quadratic (steps), higher-degree and transcendental (exact via CAS, else numeric) |
 | Graph with key features | Graph with zeros, intercept, min/max, crossings; pan and zoom |
-| Practice quiz | Practice tab: 7 topics × 3 levels, plus "problems like my equation"; you answer by hand |
+| Practice quiz | Practice tab: **Algebra** (7 topics × 3 levels, "like my equation"), plus **Derive / Recall / Apply** for six engineering subjects, graded on your steps |
 | — | Lines ending in `=` get their value written in red next to them; `a = 5` defines `a` for the lines below |
 | — | Simplify, expand, factor, derivative (rule names), integral (indefinite and definite) |
-| — | Scribble over ink to erase it; Pencil-only mode (fingers scroll); undo/redo; everything saved on the device |
+| — | Scribble over ink to erase it; Pencil-only mode (fingers scroll); **two-finger tap = undo, three-finger tap = redo** (one finger never undoes); everything saved on the device |
+| — | Words and reasoning marks inline: "let", "since", "where", "for all", ∴ ∵ ⇒ →, cursive words shown as prose |
 
 ## Part of McGinn's Desk
 
@@ -40,7 +41,8 @@ app/                          everything the browser loads (serve this folder)
     layout.js                 2-D structure -> tokens -> LaTeX + AST; text parser
     solver.js                 Math Assistant actions and step generation
     practice.js               problem generators and answer checking
-    formulas.js               known-formula library (name, subject, symbols, usage) and "=" step checking
+    library.js                subject packs: ~47 formulas and 12 derivations (materials, thermo, heat transfer, fluids, controls, vector mechanics)
+    formulas.js               formula matching, numeric evaluator (vectors, d/dx, ∂, integrals, sums), step checking and grading
   js/ui/
     app.js                    ink capture, notebook rows, pane, graph, practice and train screens, model hook
 test/                         node tests (synthetic handwriting) and Playwright browser checks
@@ -56,6 +58,45 @@ Run it locally by serving the `app` folder, for example with `npx http-server ap
 - **Variables:** Greek by name (`\mu`, `\Delta`), accents (`\bar(v)` → v̄; also hat, dot, vec, tilde), Δ before a letter is one quantity (Δp), and named quantities go in quotes (`"Re"`). Also factorials (`k!`), sums (`\sum_(k=0)^(n)`, `\infty`) and `...` for the rest of a series.
 - **Known formulas:** when a line states a formula from `formulas.js` (Hagen–Poiseuille, Darcy–Weisbach, Reynolds number, Newton's second law, matrix exponential and so on), the Math Assistant shows its name, subject, what each symbol means, and when to use it. It is matched numerically, so rearranged forms such as a = F/m count. Entries use the same fields as McGinn's Desk's equation library.
 - **Check each step:** a line like `A = B = C` is checked one "=" at a time by putting random values into every variable. If a step needs a known definition, the check says so: for example, the step to 64/Re works once Re = ρv̄D/μ is used. Infinite series and "…" can't be checked with numbers, and the assistant says so.
+
+- **Words and logic.** About 150 words are read as prose (let, since, where, thus, for, all, assume, substitute, …); any separate lowercase word of 5+ letters is too, and a long cursive scribble shows as a grey placeholder. Words split a line into clauses, so "let θ = T − T_f" or "∴ η = 1 − T_L/T_H" still checks the maths. Write ∴ and ∵ as three dots (triangle up / down); "..." in a row is an ellipsis. Relations: = < > ≤ ≥ ≠ ≈, arrows → ⇒.
+- **Vectors.** Arrow, hat, bar and dot accents (\vec(F), \hat(i), ẋ, ẍ). × between vectors is the cross product, · the dot product; î ĵ k̂ are the axes, so \vec(M)=\vec(r)\times \vec(F) is checked with random 3-vectors.
+- **Calculus.** d/dx, rac(dy,dx), rac(\partial T,\partial x), rac(\partial^(2)T,\partial x^(2)), ∇, definite integrals. Derivatives of known expressions are evaluated numerically; derivatives of unknown functions (dT/dt in an ODE) are kept as named quantities.
+- **Capitals.** A B D E F G H J L M N Q R T are templates; C S U V W X Z P Y K O are read as capitals when they stand as tall as the digits on the line.
+
+## Practice and grading
+
+Practice has four modes (right-hand column):
+
+- **Algebra:** the original one-answer drills.
+- **Derive:** prove a result from givens, e.g. Hagen–Poiseuille from Darcy–Weisbach, Carnot efficiency, lumped capacitance, closed-loop transfer function, moment of a force. Write it **over several lines**; each line is read separately.
+- **Recall:** write a formula from its name and symbol list.
+- **Apply:** a formula with random numbers in sensible ranges; find the missing quantity.
+
+**How work is graded** (MI_Formulas.gradeWork): the problem defines a small world (random values for the base quantities, the problem's definitions applied in order). Every = you write must hold in that world.
+- A wrong step is diagnosed: *off by a constant factor* (e.g. a dropped ½), *sign error*, *off by a constant*, or *vector vs scalar*.
+- New symbols are fine once introduced: let θ = T − T_f. Lines with symbols the problem doesn't know are marked *not checked*, not wrong.
+- Score /100: valid steps 40 (halved if they lead nowhere), result 35 (22 for an equivalent unsolved form), key steps shown 15, reasoning words (since, using, ∴ …) 10. Letter grade, then feedback and suggestions. Apply gives 50 for the right number (1%), 30 for valid steps, 20 for writing the formula used.
+
+### McGinn's Desk hook
+
+`js
+// same page
+MathInk.practice.start({ equation: { title, subject, formula /* LaTeX */, variables, guidance }, mode: 'apply' /* or 'recall' */ });
+MathInk.practice.start({ subject: 'Thermodynamics', mode: 'derive' });   // optional id: 'd_carnot'
+MathInk.practice.onGrade(result => { /* { score, grade, feedback, suggestions, steps, keySteps, work, task } */ });
+MathInk.practice.subjects(); MathInk.practice.formulas(); MathInk.practice.derivations();
+
+// iframe: post in, grades come back to the page that asked
+frame.contentWindow.postMessage({ type: 'mathink:practice', subject: 'Heat transfer', mode: 'derive' }, origin);
+window.addEventListener('message', e => { if (e.data.type === 'mathink:grade') save(e.data); });
+
+// URL
+index.html?practice=derive&subject=Fluid%20mechanics&id=d_hagen
+index.html?practice=apply&eq={"title":"Reynolds number","formula":"\\mathrm{Re}=\\frac{\\rho V D}{\\mu}"}
+`
+
+A Desk equation (the EquationView fields) is converted with latex-to-text.js, so anything the Desk stores as LaTeX works, including \vec, \mathbf, \partial, \times, \le and \text{}.
 
 ## Texo recognition (optional engine)
 
@@ -120,6 +161,8 @@ node test/t_practice.js    # generators + checking
 node test/t_latex.js       # model LaTeX -> solver text
 node test/t_formulas.js    # known formulas, step checking, Greek/bar/Re round trip
 node test/t_fn.js          # sin/cos/tan/ln/log found in synthetic handwriting (AMT=1.5 for messier)
+node test/t_notation.js    # words, ∴/∵, vectors, ∂, d/dx, relations, round trips
+node test/t_grading.js     # every library formula and derivation, grading and error diagnosis, Apply, Recall, Desk equations
 node test/texo_cases.js    # writes synthetic ink (AMT=1.6 for messy) to test/out/ for a Texo vs templates check
 python3 test/flow.py       # headless Chrome walk-through (needs Playwright)
 ```
@@ -128,5 +171,6 @@ python3 test/flow.py       # headless Chrome walk-through (needs Playwright)
 
 - Accuracy depends on your handwriting. Ten minutes in **Train** (or simply fixing misreads, which it learns from) makes the biggest difference.
 - Confusable pairs: s/5, z/2, g/9, b/6, 1/l, 0/o. Context rules favour digits; you can switch off letters you never use in Settings.
-- Matrices, limits, sums, inequalities and multi-line systems are not recognised yet.
+- Matrices and limits are not recognised by the templates (Texo reads them). Inequalities are read but not graded.
+- Free handwritten prose is only read word-by-word for known words; long cursive is shown as a placeholder, not transcribed.
 - Practice and solving need the CDN libraries, so the first load needs a connection.

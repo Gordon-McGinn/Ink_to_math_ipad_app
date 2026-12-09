@@ -136,12 +136,15 @@
       switch (t.t) {
         case 'num': x = t.text; break;
         case 'var': x = LY.varText(t.name); break;
-        case 'const': x = t.name === 'pi' ? 'pi' : t.name === 'inf' ? '\\infty ' : 'e'; break;
+        case 'const': x = t.name === 'pi' ? 'pi' : t.name === 'inf' ? '\\infty ' : t.name === 'nabla' ? '\\nabla ' : 'e'; break;
         case 'sum': x = '\\sum '; break;
         case 'dots': x = '...'; break;
         case 'fact': x = '!'; break;
-        case 'op': x = { '×': '*', '·': '*', '÷': '/', '/': '/', '+': '+', '-': '-' }[t.op]; break;
-        case 'rel': x = '='; break;
+        case 'text': x = ' \\text(' + t.s + ') '; break;
+        case 'logic': x = { '∴': ' \\therefore ', '∵': ' \\because ', '⇒': ' => ', '→': ' -> ', '⇔': ' <=> ' }[t.op] || ' '; break;
+        case 'partial': x = '\\partial '; break;
+        case 'op': x = { '×': '\\times ', '·': '*', '÷': '/', '/': '/', '+': '+', '-': '-' }[t.op]; break;
+        case 'rel': x = { '=': '=', '<': '<', '>': '>', '≤': '<=', '≥': '>=', '≠': ' != ', '≈': '~=' }[t.op] || '='; break;
         case 'lp': x = '('; break;
         case 'rp': x = ')'; break;
         case 'comma': x = ','; break;

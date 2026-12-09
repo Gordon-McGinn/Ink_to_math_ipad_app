@@ -210,6 +210,20 @@
     return { bar: tailDx > 0.3 * h && maxDy < 0.3 * h, barX1: p[p.length - 1][0] };
   }
 
+  // A word written joined-up ("let", "while") is one long wavy stroke. It is read as prose, not math.
+  function cursiveWord(s, refH) {
+    if (s.w < 2.2 * refH || s.h > 1.8 * refH || s.h < 0.25 * refH || sqrtShape(s)) return false;
+    const p = s.pts; let ext = 0, dir = 0, last = p[0][1];
+    for (let i = 1; i < p.length; i++) {
+      const dy = p[i][1] - last;
+      if (Math.abs(dy) < 0.12 * refH) continue;
+      const d = Math.sign(dy);
+      if (dir && d !== dir) ext++;
+      dir = d; last = p[i][1];
+    }
+    return ext >= 5;
+  }
+
   let curAll = null;
   // ---------- row segmentation ----------
   // strokes: [{id, pts:[[x,y,...]]}]; overrides: {groups:[{ids,label}]}
@@ -278,6 +292,14 @@
         if (gap > -0.05 * refH && gap < 0.95 * refH && gap < bestG) { bestG = gap; bestS = s; }
       }
       if (bestS && !bestS.forced) { mergeInto(bestS, d, 'i'); continue; }
+      // j : dot over a hooked stem
+      const jS = symbols.find(s => !s.forced && s.strokes.length === 1 && s.h > 1.2 * s.w && (s.label === 'j' || s.label === ')' || s.label === 'J' || (s.cands.find(c => c.label === 'j') || { cost: 9 }).cost - (s.cands[0] || { cost: 0 }).cost < 0.6) &&
+        d.cx > s.x0 - 0.2 * refH && d.cx < s.x1 + 0.3 * refH && s.y0 - d.cy > -0.05 * refH && s.y0 - d.cy < 0.8 * refH);
+      if (jS) { mergeInto(jS, d, 'j'); continue; }
+      // ! : dot just under a short stem
+      const bang = symbols.find(s => !s.forced && s.strokes.length === 1 && s.h > 2 * s.w && (s.label === '1' || s.label === 'l' || s.label === '/') &&
+        d.cx > s.x0 - 0.15 * refH && d.cx < s.x1 + 0.15 * refH && d.cy > s.y1 && d.cy - s.y1 < 0.5 * refH);
+      if (bang) { mergeInto(bang, d, '!'); continue; }
       looseDots.push(d);
     }
     for (const s of symbols) {
@@ -288,7 +310,31 @@
         delete s._dots;
       }
     }
+    // three dots in a triangle: ∴ (therefore, point up) or ∵ (since, point down)
+    const used3 = new Set();
+    const ld = looseDots.slice().sort((a, b) => a.cx - b.cx);
+    for (let a = 0; a < ld.length; a++) for (let b = a + 1; b < ld.length; b++) for (let c = b + 1; c < ld.length; c++) {
+      const tri = [ld[a], ld[b], ld[c]];
+      if (tri.some(d => used3.has(d))) continue;
+      const bx = bboxOf(tri.map(d => d.pts));
+      if (bx.w > 1.1 * refH || bx.h > 1.0 * refH || bx.w < 0.12 * refH || bx.h < 0.12 * refH) continue;
+      // two dots level with each other, the third between them in x and clearly above or below
+      for (let k = 0; k < 3; k++) {
+        const odd = tri[k], pair = tri.filter((_, q) => q !== k);
+        if (Math.abs(pair[0].cy - pair[1].cy) > 0.45 * bx.h) continue;
+        const lo = Math.min(pair[0].cx, pair[1].cx), hi = Math.max(pair[0].cx, pair[1].cx);
+        if (odd.cx < lo - 0.1 * (hi - lo) || odd.cx > hi + 0.1 * (hi - lo) || hi - lo < 0.15 * refH) continue;
+        const pairY = (pair[0].cy + pair[1].cy) / 2;
+        if (Math.abs(odd.cy - pairY) < 0.6 * bx.h) continue;
+        const sym = makeSymbolRaw(tri, refH);
+        sym.label = odd.cy < pairY ? '∴' : '∵';
+        sym.cands = [{ label: sym.label, cost: 0.2 }, { label: sym.label === '∴' ? '∵' : '∴', cost: 1.5 }];
+        symbols.push(sym); tri.forEach(d => used3.add(d));
+        break;
+      }
+    }
     for (const d of looseDots) {
+      if (used3.has(d)) continue;
       const sym = makeSymbolRaw([d], refH);
       sym.label = '.'; sym.cands = [{ label: '.', cost: 0.2 }, { label: '·', cost: 0.3 }];
       symbols.push(sym);
@@ -353,7 +399,12 @@
       const [a, b] = ss, r = Math.max(a.w, b.w) / Math.max(1, Math.min(a.w, b.w));
       if (r < 2.2 && overlap(a.x0, a.x1, b.x0, b.x1) > 0.5 * Math.min(a.w, b.w)) return [{ label: '=', cost: 0.2 }, { label: '-', cost: 3 }];
     }
+    if (ss.length === 1 && cursiveWord(ss[0], refH)) return [{ label: '✎', cost: 0.3 }];
     let c = classify(strokes);
+    // symbols built from straight lines need those lines: ≠ ⇒ have two, ≤ ≥ → one
+    const flats = ss.filter(s => isFlat(s, refH)).length;
+    const NEED_FLAT = { '≠': 2, '⇒': 2, 'Ξ': 2, '≤': 1, '≥': 1, '→': ss.length > 1 ? 1 : 0, 'H': ss.length > 2 ? 1 : 0, 'T': ss.length > 1 ? 1 : 0, 'E': 1, 'F': 1 };
+    c = c.filter(x => !(NEED_FLAT[x.label] > flats));
     if (ss.length === 1) {
       const sq = sqrtShape(ss[0]);
       if (sq) {

@@ -35,7 +35,14 @@
       if (c === ' ') { i++; continue; }
       if (c === '\\') {
         let j = i + 1;
-        if (/[A-Za-z]/.test(s[j] || '')) { while (j < s.length && /[A-Za-z]/.test(s[j])) j++; out.push({ cmd: s.slice(i + 1, j) }); i = j; }
+        if (/[A-Za-z]/.test(s[j] || '')) {
+          while (j < s.length && /[A-Za-z]/.test(s[j])) j++;
+          const name = s.slice(i + 1, j);
+          // \text{for all}: keep the words and their spaces
+          let k = j; while (s[k] === ' ') k++;
+          if (TEXTCMD.has(name) && s[k] === '{') { const e = s.indexOf('}', k); if (e > k) { out.push({ cmd: 'text', raw: s.slice(k + 1, e) }); i = e + 1; continue; } }
+          out.push({ cmd: name }); i = j;
+        }
         else { out.push({ cmd: s[j] || '' }); i = j + 1; }
         continue;
       }
@@ -45,12 +52,15 @@
   }
 
   const FN = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'ln', 'log', 'exp', 'arcsin', 'arccos', 'arctan']);
-  const NAMED = { pi: 'pi', theta: 'theta', vartheta: 'theta', infty: '\\infty ', infin: '\\infty ', sum: '\\sum ', cdots: '...', ldots: '...', dots: '...' };
+  const NAMED = { pi: 'pi', theta: 'theta', vartheta: 'theta', infty: '\\infty ', infin: '\\infty ', sum: '\\sum ', cdots: '...', ldots: '...', dots: '...', partial: '\\partial ', nabla: '\\nabla ', imath: 'i', jmath: 'j' };
   // Greek letters become variables: \mu -> "\mu " in solver text
   'alpha beta gamma delta epsilon varepsilon zeta eta iota kappa lambda mu nu xi omicron rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega'
     .split(' ').forEach(g => { NAMED[g] = '\\' + g + ' '; });
   const ACCENTS = { bar: 'bar', overline: 'bar', hat: 'hat', widehat: 'hat', dot: 'dot', ddot: 'ddot', vec: 'vec', tilde: 'tilde', widetilde: 'tilde' };
-  const OPS = { cdot: '*', times: '*', ast: '*', div: '/' };
+  const OPS = { cdot: '*', times: '\\times ', ast: '*', div: '/' };   // × stays a cross product for vectors
+  const RELS = { le: ' <= ', leq: ' <= ', leqslant: ' <= ', ge: ' >= ', geq: ' >= ', geqslant: ' >= ', ne: ' != ', neq: ' != ', approx: ' ~= ', simeq: ' ~= ', lt: '<', gt: '>' };
+  const LOGIC = { therefore: ' \\therefore ', because: ' \\because ', Rightarrow: ' => ', implies: ' => ', Longrightarrow: ' => ', to: ' -> ', rightarrow: ' -> ', longrightarrow: ' -> ', Leftrightarrow: ' <=> ', iff: ' <=> ' };
+  const TEXTCMD = new Set(['text', 'textrm', 'textit', 'textnormal', 'mbox']);
   const SPACE = new Set([',', ';', ':', ' ', 'quad', 'qquad', 'enspace', 'thinspace', 'medspace', 'thickspace', 'limits', 'nolimits', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'Biggl', 'Biggr']);
   const WRAP = new Set(['mathrm', 'mathit', 'mathbf', 'mathsf', 'boldsymbol', 'bm', 'text', 'textrm', 'textit', 'operatorname', 'mathnormal']);
   const OPEN = { '(': '(', '[': '(', '{': '(', '.': '' }, CLOSE = { ')': ')', ']': ')', '}': ')', '.': '' };
@@ -97,7 +107,7 @@
           if (c === '×' || c === '·') { out += '*'; continue; }
           if (c === '\'') nope('primes');
           if (c === '|') nope('absolute values');
-          if (c === '<' || c === '>') nope('inequalities');
+          if (c === '<' || c === '>') { out += ' ' + c + ' '; continue; }
           if (c === '!') { out += '!'; continue; }
           if (c === '&') nope('aligned lines');
           nope('“' + c + '”');
@@ -118,7 +128,6 @@
           const a = arg(), b = arg();
           const dv = /^\(?d\(?([a-z])\)?\)?$/.exec(plainWord(b).length === 2 ? plainWord(b) : '');
           if (plainWord(a) === 'd' && dv) { out += 'd/d' + dv[1]; continue; }
-          if (/^d[a-z]$/.test(plainWord(a)) && dv) nope('dy/dx notation');
           out += 'frac(' + a + ',' + b + ')'; continue;
         }
         if (k === 'sqrt') {
@@ -129,9 +138,17 @@
           continue;
         }
         if (k === 'int') { out += 'int'; continue; }
+        if (k === 'text' && t.raw !== undefined) {
+          const w = t.raw.replace(/[^A-Za-z0-9 ,.'-]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (/^[A-Za-z]$/.test(w)) out += w + ' ';
+          else if (w) out += ' \\text(' + w + ') ';
+          continue;
+        }
         if (WRAP.has(k)) {
           const g = plainWord(arg());
+          if ((k === 'mathbf' || k === 'boldsymbol' || k === 'bm') && /^([A-Za-z]|\\[A-Za-z]+)$/.test(g)) { out += '\\vec(' + g.trim() + ')'; continue; }   // bold letters are vectors
           if (FN.has(g)) out += g;
+          else if (/^[a-z]{4,}$/.test(g)) out += ' \\text(' + g + ') ';     // \mathrm{where}: a word
           else if (/^[A-Za-z]$/.test(g) || /^[0-9.]+$/.test(g) || /^\\[A-Za-z]+$/.test(g)) out += g + ' ';
           else if (/^[A-Za-z][A-Za-z0-9]{1,5}$/.test(g)) out += '"' + g + '"';   // \mathrm{Re}: a named quantity
           else nope('the word “' + g + '”');
@@ -146,7 +163,8 @@
         if (FN.has(k)) { out += k; continue; }
         if (NAMED[k]) { out += NAMED[k]; continue; }
         if (OPS[k]) { out += OPS[k]; continue; }
-        if (k === 'ne' || k === 'neq') nope('≠');
+        if (RELS[k]) { out += RELS[k]; continue; }
+        if (LOGIC[k]) { out += LOGIC[k]; continue; }
         nope(WHY[k] || '\\' + k);
       }
       return out;
@@ -154,7 +172,7 @@
 
     try {
       // spaces only survive after \names (\mu v); everything else was written without them
-      const text = seq(null).replace(/\s+/g, ' ').replace(/ (?=[)^_,=+\-*/!])/g, '').trim();
+      const text = seq(null).replace(/\s+/g, ' ').replace(/ (?=[)^_,+\-*/!])/g, '').replace(/ (?==(?!>))/g, '').trim();
       if (!text) return { latex: tex, text: null, error: 'nothing to compute' };
       return { latex: tex, text, error: null };
     } catch (e) {

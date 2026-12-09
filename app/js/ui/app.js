@@ -55,7 +55,7 @@
   const groupCache = new Map();
   function applySamples() { R.setUserSamples(S.samples); groupCache.clear(); }
   // Greek letters (other than θ and π) are read only when turned on: Settings, or Greek in Quick calibration
-  const isGreekOpt = l => (GL.GREEK_LOWER.includes(l) || GL.GREEK_UPPER.includes(l)) && l !== 'θ' && l !== 'π';
+  const isGreekOpt = l => (GL.GREEK_LOWER.includes(l) || GL.GREEK_UPPER.includes(l)) && !GL.ALWAYS.includes(l);
   function applyEnabled() {
     const all = R.labels();
     const on = all.filter(l => !S.settings.disabled.includes(l) && (S.settings.greek || !isGreekOpt(l)));
@@ -94,9 +94,10 @@
   // ---------- rows ----------
   let rows = [];
   const rowCache = new Map();
-  function computeRows() {
-    const ss = S.nb.strokes;
-    if (!ss.length) { rows = []; return; }
+  function computeRows() { rows = rowsOf(S.nb.strokes); }
+  // strokes -> writing lines (also used by the practice pad for multi-line working)
+  function rowsOf(ss) {
+    if (!ss.length) return [];
     const hs = ss.map(s => bb(s).h).filter(h => h > 4).sort((a, b) => a - b);
     const mh = Math.max(14, hs.length ? hs[Math.floor(hs.length / 2)] : 30);
     const tol = 0.42 * mh, far = 7 * mh;
@@ -121,7 +122,7 @@
       }
     }
     rs.forEach(r => { r.key = r.ids.slice().sort().join(','); });
-    rows = rs.sort((a, b) => a.y0 - b.y0);
+    return rs.sort((a, b) => a.y0 - b.y0);
   }
   const ovKey = () => JSON.stringify(S.nb.ov);
   function recognize(ids) {
@@ -217,8 +218,9 @@
   paper.addEventListener('scroll', requestDraw, { passive: true });
 
   // ---------- pointer input (shared by notebook, practice pad, train box) ----------
+  // Gestures: two-finger tap = undo, three-finger tap = redo (anywhere you write). One finger never undoes.
   function attachInk(el, cfg) {
-    let cur = null, touches = new Map(), pan = null;
+    let cur = null, touches = new Map(), pan = null, gest = null;
     const live = cfg.live.getContext('2d');
     const pt = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top + (cfg.scrollTop ? cfg.scrollTop() : 0)]; };
     const fingersScroll = () => cfg.pencilOnly && S.settings.pencilOnly;
@@ -242,8 +244,9 @@
       if (e.pointerType === 'pen') onPenSeen();
       if (e.pointerType === 'touch') {
         touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });
+        if (touches.size === 1) gest = { max: 1, t: performance.now(), moved: false }; else if (gest) gest.max = Math.max(gest.max, touches.size);
         if (fingersScroll()) return;
-        if (touches.size >= 2 && cfg.scroller) { cur = null; liveDraw(); pan = { y: avgY(touches) }; return; }
+        if (touches.size >= 2) { cur = null; liveDraw(); if (cfg.scroller) pan = { y: avgY(touches) }; return; }
       }
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
@@ -258,6 +261,7 @@
     el.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
         const t = touches.get(e.pointerId); t.x = e.clientX; t.y = e.clientY;
+        if (gest && Math.hypot(t.x - t.x0, t.y - t.y0) > 14) gest.moved = true;
         if (pan && cfg.scroller) { const y = avgY(touches); cfg.scroller.scrollTop -= (y - pan.y); pan.y = y; return; }
       }
       if (!cur || e.pointerId !== cur.pid) return;
@@ -278,7 +282,17 @@
       if (e.pointerType === 'touch') {
         const t = touches.get(e.pointerId); touches.delete(e.pointerId);
         if (touches.size < 2) pan = null;
-        if (t && fingersScroll()) { if (Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 350 && cfg.onTap) cfg.onTap(pt(e)); return; }
+        if (!touches.size && gest && gest.max >= 2) {
+          const g = gest; gest = null;
+          const fn = g.max === 2 ? cfg.onUndo : cfg.onRedo;
+          if (!g.moved && performance.now() - g.t < 400 && fn) { fn(); toast(g.max === 2 ? 'Undo' : 'Redo', 700); }
+          cur = null; liveDraw(); return;
+        }
+        if (t && fingersScroll()) {
+          const now = performance.now();
+          if (Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && now - t.t < 350 && cfg.onTap) cfg.onTap(pt(e));
+          return;
+        }
       }
       if (!cur || e.pointerId !== cur.pid) return;
       const c = cur; cur = null; liveDraw();
@@ -344,7 +358,8 @@
       requestDraw();
     },
     onMoveEnd() { groupCache.clear(); rowCache.clear(); changed(); },
-    onTap(p) { tapAt(p); }
+    onTap(p) { tapAt(p); },
+    onUndo: () => undo(), onRedo: () => redo()
   });
   function inPoly(q, poly) {
     let c = false;
@@ -675,7 +690,7 @@
     if (!cur) return;
     const p = PR.similar(cur.tokens);
     if (!p) { toast('Could not make variations of this one'); return; }
-    PRS.topic = 'similar'; PRS.base = cur.tokens; setView('pr'); showProblem(p);
+    PRS.mode = 'alg'; PRS.topic = 'similar'; PRS.base = cur.tokens; setView('pr'); showProblem(p);
   });
 
   // ---------- graph ----------
@@ -815,19 +830,30 @@
     if (location.hash !== '#' + ({ nb: 'notebook', pr: 'practice', tr: 'train' })[v]) try { history.replaceState(null, '', '#' + ({ nb: 'notebook', pr: 'practice', tr: 'train' })[v]); } catch (e) { /* sandboxed */ }
     closePop();
     requestAnimationFrame(resize);
-    if (v === 'pr' && !PRS.problem) nextProblem();
+    if (v === 'pr' && !PRS.problem && !PRS.task) nextProblem();
     if (v === 'tr') renderTrain();
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
   // ---------- practice ----------
-  const PRS = Object.assign({ topic: 'linear', level: 1, problem: null, strokes: [], ov: { groups: [], noFn: [] }, rec: null, answered: false, base: null }, store.get('practice', {}), { problem: null, strokes: [], rec: null });
+  // Algebra: one-answer drill problems. Derive / Recall / Apply: subject packs (or an equation from McGinn's Desk),
+  // written over several lines and graded on the steps, not only the answer.
+  const FM = window.MI_Formulas;
+  const MODES = [{ id: 'alg', name: 'Algebra' }, { id: 'derive', name: 'Derive' }, { id: 'recall', name: 'Recall' }, { id: 'apply', name: 'Apply' }];
+  const PRS = Object.assign({ mode: 'alg', subject: '', pick: '', topic: 'linear', level: 1, problem: null, strokes: [], ov: { groups: [], noFn: [] }, rec: null, answered: false, base: null },
+    store.get('practice', {}), { problem: null, task: null, desk: null, strokes: [], rec: null, lines: [], lineCache: new Map() });
+  if (!MODES.some(m => m.id === PRS.mode)) PRS.mode = 'alg';
+  const sci = () => PRS.mode !== 'alg';
+  const LINE = 64;   // ruled line spacing on the working pad
   const cvPad = $('cvPad'), cvPadLive = $('cvPadLive');
   function padResize() { if (S.view !== 'pr') return; const w = cvPad.clientWidth, h = cvPad.clientHeight; [cvPad, cvPadLive].forEach(c => sizeCanvas(c, w, h)); drawPad(); }
   function drawPad() {
     const ctx = cvPad.getContext('2d'), w = cvPad.clientWidth, h = cvPad.clientHeight;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = css('--grid2'); ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(20, h * 0.66); ctx.lineTo(w - 20, h * 0.66); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = css('--grid2'); ctx.setLineDash([4, 6]); ctx.beginPath();
+    if (sci()) for (let y = LINE; y < h - 8; y += LINE) { ctx.moveTo(20, y); ctx.lineTo(w - 20, y); }
+    else { ctx.moveTo(20, h * 0.66); ctx.lineTo(w - 20, h * 0.66); }
+    ctx.stroke(); ctx.setLineDash([]);
     for (const s of PRS.strokes) drawStroke(ctx, s, css('--ink'), 0);
     $('pHint').hidden = PRS.strokes.length > 0;
   }
@@ -835,8 +861,10 @@
     live: cvPadLive, tool: () => 'pen', pencilOnly: true,
     onStroke(s) {
       if (scratchPad(PRS, s)) { padChanged(); return; }
-      PRS.strokes.push(s); padChanged();
-    }
+      PRS.strokes.push(s); PRS.redo = []; padChanged();
+    },
+    onUndo() { const s = PRS.strokes.pop(); if (s) { (PRS.redo = PRS.redo || []).push(s); padChanged(); } },
+    onRedo() { const s = PRS.redo && PRS.redo.pop(); if (s) { PRS.strokes.push(s); padChanged(); } }
   });
   function scratchPad(st, s) {
     if (!S.settings.scratch) return false;
@@ -852,34 +880,122 @@
     drawPad();
     const ids = new Set(PRS.strokes.map(s => s.id));
     PRS.ov.groups = PRS.ov.groups.filter(g => g.ids.every(id => ids.has(id)));
-    PRS.rec = PRS.strokes.length ? recognizeStrokes(PRS.strokes, PRS.ov) : null;
-    const el = $('pRead');
-    if (!PRS.rec) el.innerHTML = '<span class="empty">—</span>'; else kt(el, PRS.rec.lay.texIds, { displayMode: false });
+    const el = $('pRead'); el.innerHTML = '';
+    if (!sci()) {
+      PRS.lines = [];
+      PRS.rec = PRS.strokes.length ? recognizeStrokes(PRS.strokes, PRS.ov) : null;
+      if (!PRS.rec) el.innerHTML = '<span class="empty">—</span>'; else kt(el, PRS.rec.lay.texIds, { displayMode: false });
+      return;
+    }
+    // one recognised line per written line
+    const byId = new Map(PRS.strokes.map(s => [s.id, s]));
+    PRS.lines = rowsOf(PRS.strokes).map(r => {
+      let rec = PRS.lineCache.get(r.key);
+      if (!rec) { rec = recognizeStrokes(r.ids.map(id => byId.get(id)), PRS.ov); PRS.lineCache.set(r.key, rec); }
+      return rec;
+    }).filter(Boolean);
+    PRS.rec = PRS.lines[0] || null;
+    if (!PRS.lines.length) { el.innerHTML = '<span class="empty">—</span>'; return; }
+    PRS.lines.forEach((rec, i) => { const d = document.createElement('div'); d.className = 'rline'; d.dataset.i = i; kt(d, rec.lay.texIds, { displayMode: false }); el.appendChild(d); });
   }
-  $('pRead').addEventListener('click', e => previewTap(e, () => PRS.rec, PRS.ov, (erase) => { if (erase) PRS.strokes = PRS.strokes.filter(s => !erase.includes(s.id)); padChanged(); }));
-  $('pUndo').addEventListener('click', () => { PRS.strokes.pop(); padChanged(); });
-  $('pClear').addEventListener('click', () => { PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; padChanged(); });
-  function savePr() { store.set('practice', { topic: PRS.topic, level: PRS.level }); }
+  $('pRead').addEventListener('click', e => {
+    const ln = e.target.closest('.rline');
+    previewTap(e, () => ln ? PRS.lines[+ln.dataset.i] : PRS.rec, PRS.ov, (erase) => { if (erase) PRS.strokes = PRS.strokes.filter(s => !erase.includes(s.id)); PRS.lineCache.clear(); padChanged(); });
+  });
+  $('pUndo').addEventListener('click', () => { const s = PRS.strokes.pop(); if (s) (PRS.redo = PRS.redo || []).push(s); padChanged(); });
+  $('pClear').addEventListener('click', () => { PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear(); padChanged(); });
+  function savePr() { store.set('practice', { mode: PRS.mode, subject: PRS.subject, pick: PRS.pick, topic: PRS.topic, level: PRS.level }); }
+  const chip = (label, on, fn, title) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', !!on); if (title) b.title = title; b.addEventListener('click', fn); return b; };
   function renderTopics() {
+    const m = $('pModes'); m.innerHTML = '';
+    MODES.forEach(x => m.appendChild(chip(x.name, PRS.mode === x.id, () => { if (PRS.mode === x.id) return; PRS.mode = x.id; PRS.pick = ''; savePr(); nextProblem(); }, {
+      alg: 'Solve and simplify: one answer', derive: 'Prove a result step by step', recall: 'Write a formula from its name', apply: 'Use a formula with numbers' }[x.id])));
+    $('pAlg').hidden = sci(); $('pSci').hidden = !sci();
+    $('pPad').classList.toggle('tall', sci());
+    $('pHint').textContent = sci() ? 'Work line by line. Write words like “let”, “since”, “using”, or ∴ ∵ to give your reasons.' : 'Write your answer here. For two answers, separate them with a comma.';
+    if (sci()) { renderSci(); return; }
     const t = $('pTopics'); t.innerHTML = '';
     const list = PR.TOPICS.concat(PRS.base ? [{ id: 'similar', name: 'Like my equation' }] : []);
-    for (const tp of list) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = tp.name; b.setAttribute('aria-pressed', PRS.topic === tp.id); b.addEventListener('click', () => { PRS.topic = tp.id; savePr(); renderTopics(); nextProblem(); }); t.appendChild(b); }
+    for (const tp of list) t.appendChild(chip(tp.name, PRS.topic === tp.id, () => { PRS.topic = tp.id; savePr(); nextProblem(); }));
     const l = $('pLevels'); l.innerHTML = '';
-    ['Warm-up', 'Standard', 'Stretch'].forEach((n, i) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = n; b.disabled = PRS.topic === 'similar'; b.setAttribute('aria-pressed', PRS.level === i + 1); b.addEventListener('click', () => { PRS.level = i + 1; savePr(); renderTopics(); nextProblem(); }); l.appendChild(b); });
+    ['Warm-up', 'Standard', 'Stretch'].forEach((n, i) => { const b = chip(n, PRS.level === i + 1, () => { PRS.level = i + 1; savePr(); nextProblem(); }); b.disabled = PRS.topic === 'similar'; l.appendChild(b); });
   }
+  // the problems one mode can give for the chosen subject
+  function sciPool(mode, subject) {
+    mode = mode || PRS.mode; subject = subject === undefined ? PRS.subject : subject;
+    if (subject === 'Saved' && PRS.desk) return mode === 'derive' ? [] : [PRS.desk];
+    const inSub = x => !subject || x.subject === subject;
+    if (mode === 'derive') return FM.DERIVATIONS.filter(inSub);
+    return FM.LIBRARY.filter(f => inSub(f) && f.subject && !f.pattern && !f.identity && (mode === 'recall' || !Object.keys(f.vars).some(v => /vec|hat/.test(v))));
+  }
+  function renderSci() {
+    const s = $('pSubjects'); s.innerHTML = '';
+    const subs = [''].concat(FM.SUBJECTS).concat(PRS.desk ? ['Saved'] : []);
+    subs.forEach(n => { if (n && !sciPool(PRS.mode, n).length) return; s.appendChild(chip(n === '' ? 'All' : n === 'Saved' ? 'My equation' : n, PRS.subject === n, () => { PRS.subject = n; PRS.pick = ''; savePr(); nextProblem(); })); });
+    const sel = $('pPick'); sel.innerHTML = '';
+    $('pPickLbl').textContent = PRS.mode === 'derive' ? 'Derivation' : 'Formula';
+    const any = document.createElement('option'); any.value = ''; any.textContent = 'Any — pick one for me'; sel.appendChild(any);
+    sciPool().forEach(x => { const o = document.createElement('option'); o.value = x.id; o.textContent = x.name + (PRS.subject ? '' : ' · ' + x.subject); sel.appendChild(o); });
+    sel.value = PRS.pick && sciPool().some(x => x.id === PRS.pick) ? PRS.pick : '';
+  }
+  $('pPick').addEventListener('change', e => { PRS.pick = e.target.value; savePr(); nextProblem(); });
   function nextProblem() {
-    let p = null;
     if (!libsOK) { $('pQ').textContent = 'The math libraries did not load, so practice is unavailable offline.'; return; }
+    if (sci()) { nextSci(); return; }
+    let p = null;
     if (PRS.topic === 'similar' && PRS.base) p = PR.similar(PRS.base);
     if (!p) { if (PRS.topic === 'similar') PRS.topic = 'linear'; p = PR.generate(PRS.topic, PRS.level); }
     showProblem(p);
   }
   function showProblem(p) {
     renderTopics();
-    PRS.problem = p; PRS.answered = false; PRS.strokes = []; PRS.ov = { groups: [], noFn: [] };
+    PRS.problem = p; PRS.task = null; PRS.answered = false; PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
     $('pPrompt').textContent = p ? p.prompt : 'Practice';
+    $('pQ').classList.remove('text'); $('pGiven').hidden = true;
     if (p) kt($('pQ'), p.tex);
     $('pFb').innerHTML = ''; padChanged(); renderStats();
+  }
+  const texOf = t => { try { return LY.toTex(LY.textToTokens(t)); } catch (e) { return '\\text{' + t + '}'; } };
+  const plain = s => String(s).replace(/_\{?([^{}\s,]+)\}?/g, '$1').replace(/\\/g, '');
+  function nextSci(item) {
+    let pool = sciPool();
+    if (!pool.length) { PRS.subject = ''; pool = sciPool(); }
+    if (!item) item = (PRS.pick && pool.find(x => x.id === PRS.pick)) || null;
+    let task = null;
+    for (let tries = 0; !task && tries < 12; tries++) {
+      const it = item || pool[Math.floor(Math.random() * pool.length)];
+      if (!it) break;
+      if (PRS.mode === 'derive') task = Object.assign({ kind: 'derive' }, it);
+      else if (PRS.mode === 'recall') task = { kind: 'recall', formula: it, id: 'recall_' + it.id, name: it.name, subject: it.subject };
+      else { task = FM.makeApply(it); if (task) task.name = it.name; }
+      if (!task && item) { toast('That formula can’t make a numbers problem, so here it is to recall'); PRS.mode = 'recall'; savePr(); }
+    }
+    showTask(task);
+  }
+  function showTask(t) {
+    renderTopics();
+    PRS.task = t; PRS.problem = null; PRS.answered = false; PRS.strokes = []; PRS.ov = { groups: [], noFn: [] }; PRS.lineCache.clear();
+    const q = $('pQ'), gv = $('pGiven'); q.classList.add('text'); q.innerHTML = ''; gv.innerHTML = ''; gv.hidden = !t;
+    $('pFb').innerHTML = '';
+    if (!t) { $('pPrompt').textContent = 'Practice'; q.textContent = 'Nothing to practise here yet.'; padChanged(); return; }
+    $('pPrompt').textContent = ({ derive: 'Derive', recall: 'Recall', apply: 'Apply' })[t.kind] + ' · ' + (t.subject || '') + ' · ' + t.name;
+    const block = (label, texs) => { const d = document.createElement('div'); d.className = 'gblock'; d.innerHTML = '<p class="lbl">' + esc(label) + '</p>'; texs.forEach(x => { const e = document.createElement('div'); e.className = 'gl'; kt(e, '\\displaystyle ' + x, { displayMode: false }); d.appendChild(e); }); gv.appendChild(d); };
+    if (t.kind === 'derive') {
+      q.textContent = t.prompt;
+      block('Given', t.givens.map(texOf));
+      block('Show that', [texOf(t.target)]);
+    } else if (t.kind === 'recall') {
+      const f = t.formula;
+      q.textContent = 'Write ' + f.name + '.';
+      const d = document.createElement('div'); d.className = 'gblock'; d.innerHTML = '<p class="lbl">Symbols</p>';
+      Object.entries(f.vars).forEach(([k, v]) => { const e = document.createElement('div'); e.className = 'gl var'; const s = document.createElement('span'); kt(s, LY.symTex(k).trim(), { displayMode: false }); const m = document.createElement('span'); m.textContent = ' ' + v; e.append(s, m); d.appendChild(e); });
+      gv.appendChild(d);
+    } else {
+      q.textContent = t.prompt;
+      block('Given', t.givensTex);
+      block('Find', [t.askTex]);
+    }
+    padChanged(); renderStats();
   }
   function stepsHtml(sol) {
     const box = document.createElement('div');
@@ -887,12 +1003,13 @@
     if (sol.steps && sol.steps.length) { const ol = document.createElement('ol'); ol.className = 'steps'; for (const s of sol.steps) { const li = document.createElement('li'); const sn = document.createElement('div'); sn.className = 'sn'; sn.textContent = s.note; const st = document.createElement('div'); st.className = 'st'; kt(st, s.tex); li.append(sn, st); ol.appendChild(li); } box.appendChild(ol); }
     return box;
   }
-  function record(ok) {
-    const t = S.stats.topics[PRS.problem.topic] = S.stats.topics[PRS.problem.topic] || { n: 0, ok: 0 };
+  function record(ok, topic) {
+    const t = S.stats.topics[topic] = S.stats.topics[topic] || { n: 0, ok: 0 };
     t.n++; if (ok) t.ok++;
     S.stats.streak = ok ? S.stats.streak + 1 : 0; S.stats.best = Math.max(S.stats.best, S.stats.streak);
     store.set('stats', S.stats); renderStats();
   }
+  const taskTopic = t => ({ derive: 'Derive', recall: 'Recall', apply: 'Apply' })[t.kind] + ' · ' + (t.subject || 'General');
   function renderStats() {
     $('sStreak').textContent = S.stats.streak;
     let n = 0, ok = 0; Object.values(S.stats.topics).forEach(t => { n += t.n; ok += t.ok; });
@@ -900,23 +1017,150 @@
     const names = Object.fromEntries(PR.TOPICS.map(t => [t.id, t.name]).concat([['similar', 'Like mine']]));
     $('sBars').innerHTML = Object.keys(S.stats.topics).length ? Object.entries(S.stats.topics).map(([k, t]) => '<div class="b"><span>' + esc(names[k] || k) + '</span><span class="t"><i style="width:' + Math.round(100 * t.ok / Math.max(1, t.n)) + '%"></i></span><em>' + t.ok + '/' + t.n + '</em></div>').join('') : '<span class="note">Your results by topic show up here.</span>';
   }
+  function parsedLines() {
+    return PRS.lines.map(rec => { try { return LY.parseLine(rec.lay.tokens); } catch (e) { return { error: e.message || String(e) }; } });
+  }
+  function gradeTask() {
+    const t = PRS.task, lines = parsedLines();
+    if (t.kind === 'derive') return FM.gradeWork(t, lines);
+    if (t.kind === 'apply') return FM.gradeApply(t, lines);
+    return FM.gradeRecall(t.formula, lines);
+  }
+  function renderReport(g) {
+    const box = document.createElement('div'); box.className = 'report';
+    const head = document.createElement('div'); head.className = 'rhead';
+    head.innerHTML = '<div class="grade g-' + g.grade + '"><b>' + g.grade + '</b><span>' + g.score + '/100</span></div>';
+    const fb = document.createElement('ul'); fb.className = 'rfb'; g.feedback.forEach(x => { const li = document.createElement('li'); li.textContent = x; fb.appendChild(li); });
+    head.appendChild(fb); box.appendChild(head);
+    if (g.steps && g.steps.length) {
+      const ol = document.createElement('ol'); ol.className = 'rsteps';
+      g.steps.forEach(s => {
+        const li = document.createElement('li'); li.className = s.ok === true ? 'ok' : s.ok === false ? 'no' : 'skip';
+        const mk = document.createElement('span'); mk.className = 'mk'; mk.textContent = s.ok === true ? '✓' : s.ok === false ? '✗' : '–';
+        const body = document.createElement('div');
+        const ln = document.createElement('span'); ln.className = 'ln'; ln.textContent = 'line ' + (s.line + 1); body.appendChild(ln);
+        if (s.tex) { const tx = document.createElement('div'); tx.className = 'st'; kt(tx, s.tex, { displayMode: false }); body.appendChild(tx); }
+        if (s.note) { const nt = document.createElement('div'); nt.className = 'sn'; nt.textContent = s.note; body.appendChild(nt); }
+        li.append(mk, body); ol.appendChild(li);
+      });
+      box.appendChild(ol);
+    }
+    if (g.milestones && g.milestones.length) {
+      const d = document.createElement('div'); d.className = 'rms'; d.innerHTML = '<p class="lbl">Key steps</p>';
+      g.milestones.forEach(m => { const e = document.createElement('div'); e.className = m.hit ? 'hit' : 'miss'; e.textContent = (m.hit ? '✓ ' : '○ ') + m.label; d.appendChild(e); });
+      box.appendChild(d);
+    }
+    if (g.suggest && g.suggest.length) {
+      const d = document.createElement('div'); d.className = 'rsug'; d.innerHTML = '<p class="lbl">Suggestions</p>';
+      g.suggest.forEach(x => { const p = document.createElement('p'); p.textContent = x; d.appendChild(p); });
+      box.appendChild(d);
+    }
+    return box;
+  }
   $('pCheck').addEventListener('click', () => {
-    const p = PRS.problem; if (!p) return;
     const fb = $('pFb'); fb.innerHTML = '';
+    if (sci()) {
+      const t = PRS.task; if (!t) return;
+      if (!PRS.lines.length) { fb.innerHTML = '<div class="fb no">Write your working on the pad first.</div>'; return; }
+      let g; try { g = gradeTask(); } catch (e) { console.error(e); fb.innerHTML = '<div class="fb no">Couldn’t grade that: ' + esc(e.message || e) + '</div>'; return; }
+      fb.appendChild(renderReport(g));
+      if (!PRS.answered) record(g.score >= 70, taskTopic(t));
+      PRS.answered = true; emitGrade(g);
+      return;
+    }
+    const p = PRS.problem; if (!p) return;
     if (!PRS.rec) { fb.innerHTML = '<div class="fb no">Write an answer in the box first.</div>'; return; }
     const r = PR.check(p, PRS.rec.lay.tokens);
     const d = document.createElement('div');
-    if (r.ok) { d.className = 'fb ok'; d.textContent = 'Correct.'; if (!PRS.answered) record(true); }
+    if (r.ok) { d.className = 'fb ok'; d.textContent = 'Correct.'; if (!PRS.answered) record(true, p.topic); }
     else {
       d.className = 'fb no';
       d.innerHTML = '<strong>' + (r.partial ? 'Almost.' : 'Not quite.') + '</strong> ' + esc(r.reason || 'Here is the worked answer. If the reader got your writing wrong, tap the symbol under “Reads as” to fix it and check again.');
       if (!r.reason || r.partial || !/could not read|Write an answer/.test(r.reason)) d.appendChild(stepsHtml(p.sol));
-      if (!PRS.answered) record(false);
+      if (!PRS.answered) record(false, p.topic);
     }
     PRS.answered = true; fb.appendChild(d);
+    emitGrade({ score: r.ok ? 100 : r.partial ? 50 : 0, grade: r.ok ? 'A' : 'F', feedback: [r.ok ? 'Correct.' : (r.reason || 'Not quite.')], suggest: [], steps: [] });
   });
   $('pNext').addEventListener('click', nextProblem);
-  $('pShow').addEventListener('click', () => { const p = PRS.problem; if (!p) return; const fb = $('pFb'); fb.innerHTML = ''; const d = document.createElement('div'); d.className = 'fb no'; d.innerHTML = '<strong>Solution</strong>'; d.appendChild(stepsHtml(p.sol)); fb.appendChild(d); if (!PRS.answered) { PRS.answered = true; record(false); } });
+  function solutionHtml(t) {
+    const box = document.createElement('div');
+    const add = (label, tex) => { if (label) { const p = document.createElement('p'); p.className = 'sn'; p.textContent = label; box.appendChild(p); } if (tex) { const e = document.createElement('div'); e.className = 'answer'; kt(e, tex); box.appendChild(e); } };
+    if (t.kind === 'derive') {
+      add('Start from', t.givens.map(texOf).join(',\\quad '));
+      t.milestones.forEach(m => add(m.label.replace(/^./, c => c.toUpperCase()), texOf(m.text)));
+      add('Result', texOf(t.target));
+      (t.hints || []).forEach(h => add('Hint: ' + h));
+    } else if (t.kind === 'recall') {
+      add(t.formula.name, t.formula.latex || texOf(t.formula.text));
+      if (t.formula.usage) add(t.formula.usage);
+    } else {
+      add('Formula', t.formula.latex || texOf(t.formula.text));
+      add('Answer', t.askTex + ' = ' + (Math.abs(t.answer) < 1e-3 || Math.abs(t.answer) >= 1e5 ? t.answer.toExponential(3).replace(/e([+-]\d+)/, (m, x) => '\\times 10^{' + (+x) + '}') : +t.answer.toPrecision(4)));
+    }
+    return box;
+  }
+  $('pShow').addEventListener('click', () => {
+    const fb = $('pFb'); fb.innerHTML = '';
+    const d = document.createElement('div'); d.className = 'fb no'; d.innerHTML = '<strong>Solution</strong>';
+    if (sci()) { const t = PRS.task; if (!t) return; d.appendChild(solutionHtml(t)); if (!PRS.answered) { PRS.answered = true; record(false, taskTopic(t)); } }
+    else { const p = PRS.problem; if (!p) return; d.appendChild(stepsHtml(p.sol)); if (!PRS.answered) { PRS.answered = true; record(false, p.topic); } }
+    fb.appendChild(d);
+  });
+
+  // ---------- McGinn's Desk hook ----------
+  // In the page:  MathInk.practice.start({ equation: { title, subject, formula, variables, guidance }, mode: 'apply' })
+  //               MathInk.practice.start({ subject: 'Thermodynamics', mode: 'derive' });  MathInk.practice.onGrade(fn)
+  // In an iframe: postMessage({ type: 'mathink:practice', ... same options }) in, { type: 'mathink:grade', ... } back out.
+  // By URL:       index.html?practice=derive&subject=Heat%20transfer   or   ?practice=apply&eq=<JSON of the equation>
+  const DESK = { onGrade: null, origin: null };
+  function matchSubject(s) {
+    if (!s) return '';
+    const l = String(s).toLowerCase();
+    return FM.SUBJECTS.find(x => x.toLowerCase() === l) || FM.SUBJECTS.find(x => l.includes(x.toLowerCase().split(' ')[0]) || x.toLowerCase().includes(l)) || '';
+  }
+  function startPractice(o) {
+    o = o || {};
+    const mode = MODES.some(m => m.id === o.mode) ? o.mode : null;
+    if (S.view !== 'pr') { S.view = 'pr'; ['nb', 'pr', 'tr'].forEach(x => { $(x).hidden = x !== 'pr'; $('tab-' + x).setAttribute('aria-selected', x === 'pr'); }); $('nbTools').style.visibility = 'hidden'; requestAnimationFrame(resize); }
+    if (o.equation) {
+      const f = FM.formulaFromDesk(o.equation);
+      if (!f) { toast('That equation couldn’t be read for practice'); return false; }
+      PRS.desk = f; PRS.subject = 'Saved'; PRS.pick = '';
+      PRS.mode = mode && mode !== 'alg' && mode !== 'derive' ? mode : 'apply';
+      nextSci(f);
+      return true;
+    }
+    PRS.mode = mode || 'derive';
+    if (sci()) { PRS.subject = matchSubject(o.subject); PRS.pick = o.id || ''; }
+    savePr(); nextProblem();
+    return true;
+  }
+  function emitGrade(g) {
+    const t = PRS.task, p = PRS.problem;
+    const msg = {
+      type: 'mathink:grade', mode: PRS.mode,
+      task: t ? { id: t.id, kind: t.kind, name: t.name, subject: t.subject } : p ? { topic: p.topic, prompt: p.prompt } : null,
+      score: g.score, grade: g.grade, feedback: g.feedback, suggestions: g.suggest || [],
+      steps: (g.steps || []).map(s => ({ line: s.line + 1, ok: s.ok, tex: s.tex || null, note: s.note || null })),
+      keySteps: (g.milestones || []).map(m => ({ label: m.label, shown: m.hit })),
+      work: (sci() ? PRS.lines : PRS.rec ? [PRS.rec] : []).map(r => r.lay.tex)
+    };
+    if (DESK.onGrade) try { DESK.onGrade(msg); } catch (e) { console.error(e); }
+    if (DESK.origin && window.parent !== window) window.parent.postMessage(msg, DESK.origin);
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.type !== 'mathink:practice' || e.source !== window.parent) return;
+    DESK.origin = e.origin; startPractice(d);
+  });
+  setTimeout(() => {
+    let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    if (!q.get('practice') && !q.get('eq')) return;
+    let eq = null; if (q.get('eq')) { try { eq = JSON.parse(q.get('eq')); } catch (e) { eq = { formula: q.get('eq') }; } }
+    if (window.parent !== window && document.referrer) try { DESK.origin = new URL(document.referrer).origin; } catch (e) { /* none */ }
+    startPractice({ mode: q.get('practice'), subject: q.get('subject'), id: q.get('id'), equation: eq });
+  });
 
   // ---------- training ----------
   const TR = { label: null, strokes: [], timer: 0, queue: null };
@@ -942,7 +1186,8 @@
       const c = R.classify(TR.strokes.map(x => x.pts));
       $('trRead').textContent = 'Reads as ' + (c[0] ? c[0].label : '?') + (c[0] && c[0].label === TR.label ? ' — already right' : '') + '. Saving when you pause…';
       clearTimeout(TR.timer); TR.timer = setTimeout(saveTr, 950);
-    }
+    },
+    onUndo() { if (TR.strokes.length) { TR.strokes.pop(); clearTimeout(TR.timer); if (TR.strokes.length) TR.timer = setTimeout(saveTr, 950); drawTr(); } }
   });
   function saveTr() {
     if (!TR.strokes.length || !TR.label) return;
@@ -1074,7 +1319,7 @@
       eng.cache.set(key, Object.assign({}, base, { lay: { tokens, tex, texIds: tex, parsed, error, source: out.source || S.settings.engine } }));
       if (eng.cache.size > 400) eng.cache.delete(eng.cache.keys().next().value);
       rowCache.clear(); renderPane(); refreshInline();
-      if (PRS.strokes.length && PRS.strokes.some(s => ids.has(s.id))) padChanged();
+      if (PRS.strokes.length && PRS.strokes.some(s => ids.has(s.id))) { PRS.lineCache.clear(); padChanged(); }
     }).catch(() => { /* keep template result */ }).finally(() => eng.inflight.delete(key));
     return base;
   };
@@ -1114,6 +1359,7 @@
     setEngineStatus,
     getDataset: dataset,
     getSamples: () => S.samples.slice(),
+    practice: { start: o => startPractice(o), onGrade(fn) { DESK.onGrade = fn; }, subjects: () => FM.SUBJECTS.slice(), formulas: () => FM.LIBRARY.filter(f => f.subject).map(f => ({ id: f.id, name: f.name, subject: f.subject, latex: f.latex })), derivations: () => FM.DERIVATIONS.map(d => ({ id: d.id, name: d.name, subject: d.subject })) },
     _debug: () => ({ S, rows, recognize, changed }),
     recognize: strokes => { const call = 'r' + (apiCalls++).toString(36) + 'n'; const r = origRecognize(strokes.map((pts, i) => ({ id: call + i, pts })), null); return r && { latex: r.lay.tex, text: PR.tokensToText(r.lay.tokens).trim() }; }
   };
